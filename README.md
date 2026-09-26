@@ -29,7 +29,9 @@ clang с `-fsanitize=thread` (на macOS: `clang -fsanitize=thread` работа
 ```
 
 Флаги: `--intro` (обучающий пролог ~90 c), `--max-races N`, `-q ql|qm`
-(черновик/финал), `-o OUT.mp4` (по умолчанию `tsan_report.mp4`).
+(черновик/финал), `-o OUT.mp4` (по умолчанию `tsan_report.mp4`),
+`--format mp4|ascii|live` (видео / ASCII-файл / live в терминале),
+`--fps N` (кадров/с для `--format live`, по умолчанию `3`).
 
 Как снять лог на другой машине:
 
