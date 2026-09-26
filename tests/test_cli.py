@@ -38,3 +38,23 @@ def test_demo_mode_e2e(tmp_path):
     rc = main(["--demo", "-q", "ql", "-o", str(out)])
     assert rc == 0
     assert out.exists() and out.stat().st_size > 10_000
+
+
+def test_run_args_leading_separator_stripped(capsys):
+    from tsan_animation import cli
+    seen = {}
+    orig = cli.run_tsan_binary
+    cli.run_tsan_binary = lambda bin_path, args=None, timeout=60.0: seen.update(
+        args=args) or (0, "counter=1")
+    try:
+        rc = cli.main(["--run", "/bin/true", "--", "-n", "4"])
+    finally:
+        cli.run_tsan_binary = orig
+    assert rc in (0, 1)
+    assert seen["args"] == ["-n", "4"]
+
+
+def test_missing_log_file_friendly_error(capsys):
+    rc = main(["--log", "/no/such/file.log"])
+    assert rc == 1
+    assert "не найден" in capsys.readouterr().err

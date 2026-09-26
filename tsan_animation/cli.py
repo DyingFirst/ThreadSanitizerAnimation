@@ -37,16 +37,24 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
-    if args.log:
-        source = Path(args.log).name
-        text = Path(args.log).read_text()
-    elif args.run:
-        source = Path(args.run).name
-        _, text = run_tsan_binary(args.run, args.run_args)
-    else:  # --demo
-        source = "race_demo.c"
-        binary = compile_demo()
-        _, text = run_tsan_binary(binary)
+    run_args = args.run_args[1:] if args.run_args and args.run_args[0] == "--" else args.run_args
+
+    try:
+        if args.log:
+            source = Path(args.log).name
+            text = Path(args.log).read_text()
+        elif args.run:
+            source = Path(args.run).name
+            _, text = run_tsan_binary(args.run, run_args)
+        else:  # --demo
+            source = "race_demo.c"
+            binary = compile_demo()
+            _, text = run_tsan_binary(binary)
+    except FileNotFoundError as exc:
+        path = args.log or args.run
+        what = "Файл лога" if args.log else "Бинарник"
+        print(f"{what} не найден: {path} ({exc.strerror})", file=sys.stderr)
+        return 1
 
     races = parse_report(text)
     if not races:
