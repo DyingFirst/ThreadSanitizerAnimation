@@ -1,0 +1,16 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=4242)
+  Read of size 8 at 0x7d48000c8060 by thread T3:
+    #0 worker2 heap_demo.c:12:9 (heap_demo+0x100004a10)
+    #1 thread_start <null> (libsystem_pthread.dylib+0x7d48)
+  Previous write of size 8 at 0x7d48000c8060 by main thread:
+    #0 init heap_demo.c:20:5 (heap_demo+0x100003f0c)
+  Location is heap block of size 8 at 0x7d48000c8060 allocated by main thread at:
+    #0 malloc <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x6d610)
+    #1 main heap_demo.c:8:15 (heap_demo+0x100003e8b)
+  Thread T3 (tid=99124, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x33bac)
+    #1 main heap_demo.c:26:5 (heap_demo+0x1000040f0)
+
+SUMMARY: ThreadSanitizer: data race heap_demo.c:12:9 in worker2
+==================

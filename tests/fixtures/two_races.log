@@ -1,0 +1,20 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=555)
+  Write of size 4 at 0x100008010 by thread T2:
+    #0 workerA two.c:7:5 (two+0x100003f00)
+  Previous write of size 4 at 0x100008010 by thread T1:
+    #0 workerB two.c:15:5 (two+0x100003fa4)
+  Location is global 'a' at 0x100008010 (two+0x100008010)
+
+SUMMARY: ThreadSanitizer: data race two.c:7:5 in workerA
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=555)
+  Read of size 8 at 0x100008020 by thread T2:
+    #0 workerA two.c:8:7 (two+0x100003f28)
+  Previous write of size 8 at 0x100008020 by thread T1:
+    #0 workerB two.c:16:7 (two+0x100003fc8)
+  Location is global 'b' at 0x100008020 (two+0x100008020)
+
+SUMMARY: ThreadSanitizer: data race two.c:8:7 in workerA
+==================

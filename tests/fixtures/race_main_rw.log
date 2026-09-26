@@ -1,0 +1,10 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=777)
+  Read of size 4 at 0x100008040 by main thread:
+    #0 main() main_rw.c:31:12 (main_rw+0x1000040dc)
+  Previous write of size 4 at 0x100008040 by thread T1:
+    #0 worker() main_rw.c:9:9 (main_rw+0x100003f88)
+  Location is global 'flag' at 0x100008040 (main_rw+0x100008040)
+
+SUMMARY: ThreadSanitizer: data race main_rw.c:31:12 in main
+==================

@@ -1,0 +1,5 @@
+hello world
+=== not a report ===
+WARNING: ThreadSanitizer: something else entirely
+    #0 nope
+random trailing line
