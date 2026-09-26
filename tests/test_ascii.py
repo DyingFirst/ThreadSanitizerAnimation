@@ -26,14 +26,16 @@ def test_deterministic_and_width():
 
 
 def test_race_content():
-    frames = render_ascii_frames(_meta())
+    meta = _meta()
+    frames = render_ascii_frames(meta)
     joined = "\n".join(frames)
+    prev = meta.races[0].previous
     assert "WARNING: ThreadSanitizer: data race" in joined
     assert "D A T A   R A C E" in joined
-    assert "(T2,5,W)" in joined          # golden: previous — write от T2
-    assert "E=5 > clock[T2]=0" in joined
+    assert f"({prev.thread_label},5,W)" in joined          # в shadow — предыдущий доступ
+    assert f"E=5 > clock[{prev.thread_label}]=0" in joined
     assert "обнаружено гонок: 1" in joined
-    assert "race_demo.c" in joined       # стек из отчёта
+    assert "race_demo.c" in joined                          # стек из отчёта
 
 
 def test_intro_frames_added():

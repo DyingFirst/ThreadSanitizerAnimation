@@ -93,12 +93,10 @@ def _race_frames(report, index: int, total: int) -> list[str]:
              for t in report.threads] + ["main — создатель потоков"]
     frames = [_frame(head, _box(lanes))]
     steps = reconstruct_mechanism(report)
-    # В истории ролика первым показываем доступ, записавший shadow:
-    # это доступ, указанный в логе первым (report.current), — по golden-фикстуре
-    # это write от T2; «previous»-доступ из лога выступает проверяющим.
-    prev = report.current
-    cur = report.previous
-    shadow_tid = prev.thread_label
+    # Shadow хранит ПРЕДЫДУЩИЙ доступ (report.previous), текущий
+    # (report.current) проверяется против него — синхронно с reconstruct/manim.
+    prev = report.previous
+    cur = report.current
     for st in steps:
         if st.kind == "access_prev":
             frames.append(_frame(head, _box([
@@ -107,7 +105,7 @@ def _race_frames(report, index: int, total: int) -> list[str]:
             ])))
         elif st.kind == "shadow_write":
             sc = st.shadow
-            row = " ".join(["(—,—,—)"] * 3 + [f"({shadow_tid},{sc.epoch},{sc.rw})"])
+            row = " ".join(["(—,—,—)"] * 3 + [f"({sc.tid},{sc.epoch},{sc.rw})"])
             frames.append(_frame(head, _box(["shadow (4 ячейки на 8 байт):", row])))
         elif st.kind == "access_cur":
             frames.append(_frame(head, _box([
@@ -117,9 +115,10 @@ def _race_frames(report, index: int, total: int) -> list[str]:
             ])))
         elif st.kind == "clock_check":
             sc = st.shadow
+            clock = st.clock or {}
             frames.append(_frame(head, _box([
-                f"clock {cur.thread_label} = {shadow_tid}:0",
-                f"E={sc.epoch} > clock[{shadow_tid}]=0 → не упорядочен (нет happens-before)",
+                f"clock {cur.thread_label} = {sc.tid}:0",
+                f"E={sc.epoch} > clock[{sc.tid}]={clock.get(sc.tid, 0)} → не упорядочен (нет happens-before)",
             ])))
         elif st.kind == "verdict":
             frames.append(_frame(head, _box(["!!!" + "  D A T A   R A C E  " + "!!!"])))
