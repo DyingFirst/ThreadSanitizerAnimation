@@ -38,6 +38,21 @@ clang -fsanitize=thread -g -o prog prog.c   # или gcc
 ./prog 2>race.log                            # гонки пишутся в stderr
 ```
 
+## ASCII и live-версии
+
+Та же анимация в текстовых форматах (без manim-видео):
+
+```bash
+# кадры в текстовый файл (рамки-разделители с номерами кадров)
+.venv/bin/python -m tsan_animation --demo --format ascii -o race_report.txt
+
+# «кино» прямо в терминале: кадры перерисовываются на месте (Ctrl+C — выход)
+.venv/bin/python -m tsan_animation --demo --format live --fps 3
+```
+
+Для live нужен терминал от ~100 колонок. Флаг `-q` в текстовых форматах
+игнорируется (с предупреждением).
+
 ## Что показывает анимация
 
 1. **Заставка** — источник, pid, число гонок.
