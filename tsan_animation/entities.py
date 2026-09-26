@@ -70,9 +70,9 @@ def clock_bar(title: str, entries: dict[str, int]) -> VGroup:
     return _box(inner, _PANEL_FILL)
 
 
-def report_panel(lines: list[str]) -> VGroup:
+def report_panel(lines: list[str], font_size: int = 16) -> VGroup:
     texts = VGroup(
-        *[Text(line, font_size=16) for line in lines],
+        *[Text(line, font_size=font_size) for line in lines],
     ).arrange(DOWN, aligned_edge=LEFT, buff=0.1)
     return _box(texts, BLACK, pad_w=0.55, pad_h=0.5)
 

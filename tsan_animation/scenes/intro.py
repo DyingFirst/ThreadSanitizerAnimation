@@ -105,16 +105,16 @@ def _clocks(scene: Scene) -> None:
     c2 = clock_bar("clock T2", {"T1": 0, "T2": 3}).shift(RIGHT * 3.8 + DOWN * 0.9)
     a1 = Arrow(c1.get_top() + UP * 0.2, m0.get_left() + LEFT * 0.1, stroke_width=4)
     a2 = Arrow(m0.get_right() + RIGHT * 0.1, c2.get_top() + UP * 0.2, stroke_width=4)
-    l1 = Text("unlock(m): release", font_size=17).next_to(a1, UP, buff=0.05)
-    l2 = Text("lock(m): acquire", font_size=17).next_to(a2, UP, buff=0.05)
+    l1 = Text("unlock(m): release", font_size=17).next_to(a1, LEFT, buff=0.18).shift(DOWN * 0.1)
+    l2 = Text("lock(m): acquire", font_size=17).next_to(a2, RIGHT, buff=0.18).shift(DOWN * 0.1)
     ok = Text(
         "после acquire: clock T2[T1] = 5 → запись T1 «видна» → гонки нет",
         font_size=19, color=GREEN_E,
-    ).to_edge(DOWN, buff=0.95)
+    ).to_edge(DOWN, buff=1.15)
     race = Text(
         "без lock: clock T2[T1] = 0, а E = 5 > 0 → DATA RACE",
         font_size=20, color=RACE_RED,
-    ).to_edge(DOWN, buff=0.4)
+    ).to_edge(DOWN, buff=0.55)
     scene.play(Write(title), Write(rule))
     scene.play(Create(c1), Create(m0), Create(c2))
     scene.wait(0.6)

@@ -1,5 +1,7 @@
-"""Динамическая сцена одной гонки (строится из RaceReport)."""
+"""Динамическая сцена одной гонки: зонная раскладка + анимация MechStep-ов."""
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from manim import (
     DOWN,
@@ -7,8 +9,8 @@ from manim import (
     FadeOut,
     Flash,
     Indicate,
+    ITALIC,
     LEFT,
-    ORIGIN,
     ReplacementTransform,
     RIGHT,
     Scene,
@@ -19,12 +21,11 @@ from manim import (
     Create,
     Write,
     YELLOW,
-    ITALIC,
 )
 
 from ..entities import clock_bar, memory_cell, report_panel, shadow_entry, thread_lane
 from ..model import Access, RaceReport
-from ..reconstruct import reconstruct_mechanism
+from ..reconstruct import MechStep, ShadowCell, reconstruct_mechanism
 from ..theme import RACE_RED, thread_color
 
 
@@ -58,14 +59,38 @@ def _report_lines(report: RaceReport) -> list[str]:
     return lines
 
 
-def play_race(scene: Scene, report: RaceReport, index: int, total: int) -> None:
-    header = Text(
-        f"Гонка {index}/{total}: {report.location.describe()}",
-        font_size=30,
-    ).to_edge(UP, buff=0.3)
-    scene.play(Write(header))
+@dataclass
+class RaceLayout:
+    header: Text
+    lane_group: VGroup
+    lanes: dict
+    note: Text
+    cell: VGroup
+    shadow_title: Text
+    shadow_cells: VGroup
+    filled_cell: VGroup
+    prev_arrow: Arrow
+    prev_label: Text
+    cur_arrow: Arrow
+    cur_label: Text
+    bar: VGroup
+    cmp: VGroup
+    verdict: Text
+    panel: VGroup
 
-    # --- дорожки потоков: main + все из отчёта + участники доступов ---
+
+def race_layout(report: RaceReport, steps: list[MechStep],
+                title: str = "Гонка") -> RaceLayout:
+    """Раскладывает все элементы по 5 непересекающимся зонам:
+    верхняя полоса — заголовок (текст `title`); левая колонка — дорожки;
+    центр — cell + shadow 2×2 + вердикт; правая колонка — панель отчёта;
+    нижняя полоса — clock + проверка. play_race передаёт полный заголовок
+    «Гонка i/N: …», тесты — тоже (чтобы проверялась реальная ширина)."""
+    clock_step = next(s for s in steps if s.kind == "clock_check")
+    shadow_step = next(s for s in steps if s.kind == "shadow_write")
+    sc: ShadowCell = shadow_step.shadow
+
+    # левая колонка: дорожки
     labels: list[str] = []
     for lbl in (
         ["main"]
@@ -74,7 +99,7 @@ def play_race(scene: Scene, report: RaceReport, index: int, total: int) -> None:
     ):
         if lbl not in labels:
             labels.append(lbl)
-    lanes: dict[str, VGroup] = {}
+    lanes: dict = {}
     lane_group = VGroup()
     for lbl in labels:
         info = next((t for t in report.threads if t.label == lbl), None)
@@ -82,66 +107,91 @@ def play_race(scene: Scene, report: RaceReport, index: int, total: int) -> None:
         lane = thread_lane(lbl, sub)
         lanes[lbl] = lane
         lane_group.add(lane)
-    lane_group.arrange(DOWN, buff=0.5).to_edge(LEFT, buff=0.6).shift(DOWN * 0.8)
+    lane_group.arrange(DOWN, buff=0.5).to_edge(LEFT, buff=0.6).shift(DOWN * 0.5)
     note = Text(
-        "потоки и стеки — из реального отчёта TSan; механика ниже — иллюстрация",
-        font_size=16, slant=ITALIC,
-    ).next_to(lane_group, DOWN, buff=0.25)
-    scene.play(*[Create(l) for l in lane_group], Write(note))
+        "потоки и стеки — из отчёта TSan; механика — иллюстрация",
+        font_size=13, slant=ITALIC,
+    ).next_to(lane_group, DOWN, buff=0.05).to_edge(LEFT, buff=0.7)
 
-    # --- ячейка памяти и 4 shadow-ячейки ---
-    cell = memory_cell(report.location.name or report.location.addr, report.location.addr)
-    cell.next_to(lane_group, RIGHT, buff=1.4)
+    # центр: ячейка → shadow 2×2 → вердикт
+    cell = memory_cell(
+        report.location.name or report.location.addr, report.location.addr,
+    ).move_to([-0.8, 1.3, 0])
+    shadow_cells = VGroup(
+        *[shadow_entry(None, None, None) for _ in range(4)],
+    ).arrange_in_grid(rows=2, cols=2, buff=0.12)
     shadow_title = Text("shadow (4 ячейки на 8 байт)", font_size=18)
-    cells = VGroup(*[shadow_entry(None, None, None) for _ in range(4)]).arrange(RIGHT, buff=0.12)
-    shadow = VGroup(shadow_title, cells).arrange(DOWN, buff=0.2)
-    shadow.next_to(cell, DOWN, buff=0.8)
-    scene.play(FadeIn(cell), FadeIn(shadow))
+    shadow = VGroup(shadow_title, shadow_cells).arrange(DOWN, buff=0.15)
+    shadow.next_to(cell, DOWN, buff=0.45).shift(LEFT * 1.4)
+    filled_cell = shadow_entry(sc.tid, sc.epoch, sc.rw)
+    verdict = Text("DATA RACE", font_size=44, color=RACE_RED)
+    verdict.next_to(shadow, DOWN, buff=0.3)
+
+    # стрелки доступов (из дорожек в левый край ячейки) + подписи
+    prev_acc, cur_acc = report.previous, report.current
+    prev_arrow = Arrow(
+        lanes[prev_acc.thread_label].get_right(), cell.get_left() + UP * 0.15,
+        color=thread_color(prev_acc.thread_label), buff=0.08,
+    )
+    prev_label = Text(
+        f"{prev_acc.kind}×{prev_acc.size} @ {_short_loc(prev_acc)}", font_size=18,
+    ).next_to(prev_arrow, UP, buff=0.12).shift(LEFT * 0.6)
+    cur_arrow = Arrow(
+        lanes[cur_acc.thread_label].get_right(), cell.get_left() + DOWN * 0.15,
+        color=thread_color(cur_acc.thread_label), buff=0.08,
+    )
+    cur_label = Text(
+        f"{cur_acc.kind}×{cur_acc.size} @ {_short_loc(cur_acc)}", font_size=18,
+    ).next_to(cell, DOWN, buff=0.14)
+
+    # нижняя полоса: часы + проверка (2 строки, чтобы не обрезалась справа)
+    bar = clock_bar(
+        f"clock {clock_step.access.thread_label}", clock_step.clock,
+    ).to_corner(DOWN + LEFT, buff=0.4)
+    cmp = VGroup(
+        Text(f"E={sc.epoch} > clock[{sc.tid}]=0", font_size=18, color=YELLOW),
+        Text("→ не упорядочен (нет happens-before)", font_size=18, color=YELLOW),
+    ).arrange(DOWN, buff=0.08).next_to(bar, RIGHT, buff=0.5)
+
+    # правая колонка: панель отчёта
+    panel = report_panel(_report_lines(report), font_size=14)
+    panel.to_edge(RIGHT, buff=0.45).shift(DOWN * 1.0)
+
+    return RaceLayout(
+        header=Text(title, font_size=30).to_edge(UP, buff=0.3),
+        lane_group=lane_group, lanes=lanes, note=note, cell=cell,
+        shadow_title=shadow_title, shadow_cells=shadow_cells,
+        filled_cell=filled_cell, prev_arrow=prev_arrow, prev_label=prev_label,
+        cur_arrow=cur_arrow, cur_label=cur_label, bar=bar, cmp=cmp,
+        verdict=verdict, panel=panel,
+    )
+
+
+def play_race(scene: Scene, report: RaceReport, index: int, total: int) -> None:
+    steps = reconstruct_mechanism(report)
+    lay = race_layout(
+        report, steps, title=f"Гонка {index}/{total}: {report.location.describe()}",
+    )
+
+    scene.play(Write(lay.header))
+    scene.play(*[Create(l) for l in lay.lane_group], Write(lay.note))
+    scene.play(FadeIn(lay.cell), FadeIn(lay.shadow_title), FadeIn(lay.shadow_cells))
     scene.wait(0.4)
 
-    # --- механика по шагам реконструкции ---
-    bar = cmp_text = verdict = None
-    for st in reconstruct_mechanism(report):
+    for st in steps:
         if st.kind == "access_prev":
-            acc = st.access
-            arrow = Arrow(
-                lanes[acc.thread_label].get_right(), cell.get_left(),
-                color=thread_color(acc.thread_label), buff=0.08,
-            )
-            lbl = Text(f"{acc.kind}×{acc.size} @ {_short_loc(acc)}", font_size=18)
-            lbl.next_to(arrow, UP, buff=0.05)
-            scene.play(Create(arrow), Write(lbl))
+            scene.play(Create(lay.prev_arrow), Write(lay.prev_label))
         elif st.kind == "shadow_write":
-            new_cell = shadow_entry(st.shadow.tid, st.shadow.epoch, st.shadow.rw)
-            scene.play(ReplacementTransform(cells[0], new_cell))
-            cells[0].become(new_cell)
+            scene.play(ReplacementTransform(lay.shadow_cells[0], lay.filled_cell))
+            lay.shadow_cells[0].become(lay.filled_cell)
         elif st.kind == "access_cur":
-            acc = st.access
-            arrow = Arrow(
-                lanes[acc.thread_label].get_right(), cell.get_left() + DOWN * 0.15,
-                color=thread_color(acc.thread_label), buff=0.08,
-            )
-            lbl = Text(f"{acc.kind}×{acc.size} @ {_short_loc(acc)}", font_size=18)
-            lbl.next_to(arrow, DOWN, buff=0.05)
-            scene.play(Create(arrow), Write(lbl), Indicate(cell, color=YELLOW))
+            scene.play(Create(lay.cur_arrow), Write(lay.cur_label), Indicate(lay.cell, color=YELLOW))
         elif st.kind == "clock_check":
-            bar = clock_bar(
-                f"clock {st.access.thread_label}", st.clock,
-            ).to_corner(DOWN + LEFT, buff=0.5)
-            cmp_text = Text(
-                f"E={st.shadow.epoch} > clock[{st.shadow.tid}]=0"
-                f" → не упорядочен (нет happens-before)",
-                font_size=20, color=YELLOW,
-            ).next_to(bar, RIGHT, buff=0.4)
-            scene.play(FadeIn(bar), Write(cmp_text))
+            scene.play(FadeIn(lay.bar), Write(lay.cmp))
         elif st.kind == "verdict":
-            verdict = Text("DATA RACE", font_size=44, color=RACE_RED)
-            verdict.next_to(cell, UP, buff=0.4)
-            scene.play(Write(verdict), Flash(verdict.get_center(), color=RACE_RED))
+            scene.play(Write(lay.verdict), Flash(lay.verdict.get_center(), color=RACE_RED))
         scene.wait(0.4)
 
-    # --- реальный текст отчёта ---
-    panel = report_panel(_report_lines(report)).to_corner(UP + RIGHT, buff=0.7)
-    scene.play(FadeIn(panel, shift=RIGHT * 0.3))
+    scene.play(FadeIn(lay.panel, shift=RIGHT * 0.3))
     scene.wait(2.0)
     _fade_all(scene)
