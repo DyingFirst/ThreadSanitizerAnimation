@@ -57,7 +57,8 @@ clang -fsanitize=thread -g -o prog prog.c   # или gcc
 
 ## Что показывает анимация
 
-1. **Заставка** — источник, pid, число гонок.
+1. **Заставка** — источник, pid, число гонок; подзаголовок
+   «vector clocks, happens-before-based race detection».
 2. **Для каждой гонки** — дорожки потоков (создание из отчёта), оба
    конфликтующих доступа (`файл:строка` из стеков), теневая память
    (4 ячейки `(TID, E, R/W)` на 8 байт), проверка `E ≤ clock[TID]`,
@@ -71,4 +72,5 @@ clang -fsanitize=thread -g -o prog prog.c   # или gcc
 ```
 
 Структура: `parser.py`/`runner.py`/`reconstruct.py` — логика без manim;
-`entities.py`/`scenes/` — визуализация; `cli.py` — связка.
+`entities.py`/`scenes/` — визуализация; `layout.py` — текстовые подписи,
+подгонка ширины, проверка коллизий; `cli.py` — связка.
