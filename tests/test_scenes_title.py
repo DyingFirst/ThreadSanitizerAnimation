@@ -25,6 +25,7 @@ def test_title_has_vector_clocks_subtitle():
     texts = []
 
     class _Stub:
+        # нужен _fade_all() из scenes/title.py
         mobjects = []
 
         def play(self, *anims, **kw):
