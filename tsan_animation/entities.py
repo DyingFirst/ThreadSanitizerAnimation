@@ -29,8 +29,8 @@ def _box(content: VGroup, fill: str, pad_w: float = 0.5, pad_h: float = 0.45) ->
     return VGroup(bg, content)
 
 
-def thread_lane(label: str, subtitle: str = "") -> VGroup:
-    rect = RoundedRectangle(width=2.4, height=0.7, corner_radius=0.12)
+def thread_lane(label: str, subtitle: str = "", height: float = 0.7) -> VGroup:
+    rect = RoundedRectangle(width=2.4, height=height, corner_radius=0.12)
     rect.set_stroke(thread_color(label), width=2)
     rect.set_fill(thread_color(label), opacity=0.25)
     core = VGroup(rect, Text(label, font_size=24).move_to(rect))
