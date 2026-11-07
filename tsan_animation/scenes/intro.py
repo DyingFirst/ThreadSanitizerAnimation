@@ -3,13 +3,16 @@ from __future__ import annotations
 
 from manim import (
     BLACK,
+    BLUE,
     DOWN,
     FadeIn,
     FadeOut,
+    GREY_A,
     GrowArrow,
     GREEN_E,
     ITALIC,
     LEFT,
+    ORANGE,
     RIGHT,
     ReplacementTransform,
     RoundedRectangle,
@@ -21,7 +24,6 @@ from manim import (
     Write,
     Arrow,
     Create,
-    YELLOW,
 )
 
 from ..entities import clock_bar, code_panel, shadow_entry
@@ -42,30 +44,44 @@ def play_intro(scene: Scene) -> None:
 
 
 def _instrumentation(scene: Scene) -> None:
-    title = Text("1. Инструментация", font_size=30).to_edge(UP, buff=0.4)
+    title = Text("1. Сборка с инструментацией", font_size=30).to_edge(UP, buff=0.4)
     src = code_panel([
         "int x = 0;",
         "",
         "T1: x = x + 1;    T2: x = x + 1;",
     ]).to_edge(LEFT, buff=0.7).shift(DOWN * 0.6)
-    arrow = Arrow(
-        src.get_right() + RIGHT * 0.35, src.get_right() + RIGHT * 2.5, stroke_width=5,
-    )
-    clang = Text("clang\n-fsanitize=thread", font_size=17).next_to(arrow, UP, buff=0.1)
     dst = code_panel([
         "x = x + 1;",
-        "__tsan_write8(&x);   // вставлено",
+        "__tsan_write8(&x);    // вставлено",
         "__tsan_func_exit();",
-    ], highlight="__tsan_write8").to_edge(RIGHT, buff=0.7).shift(DOWN * 0.6)
+    ], highlight="__tsan_", hl_color=ORANGE, comment_color=GREY_A,
+    ).to_edge(RIGHT, buff=0.7).shift(DOWN * 0.6)
+    a1 = Arrow(
+        src.get_right() + RIGHT * 0.3 + UP * 0.35,
+        dst.get_left() + LEFT * 0.3 + UP * 0.35,
+        color=RACE_RED, stroke_width=4, buff=0.05,
+    )
+    a2 = Arrow(
+        src.get_right() + RIGHT * 0.3 + DOWN * 0.15,
+        dst.get_left() + LEFT * 0.3 + DOWN * 0.15,
+        color=RACE_RED, stroke_width=4, buff=0.05,
+    )
+    chip_bg = RoundedRectangle(width=3.4, height=0.6, corner_radius=0.12)
+    chip_bg.set_stroke(BLUE, 1.5).set_fill(BLUE, 0.3)
+    chip = VGroup(
+        chip_bg, Text("clang -fsanitize=thread", font_size=17).move_to(chip_bg),
+    ).next_to(src, DOWN, buff=0.45).align_to(src, LEFT)
     cap = Text(
         "перед каждым доступом к памяти — вызов runtime TSan",
-        font_size=20,
-    ).to_edge(DOWN, buff=0.5)
+        font_size=18,
+    ).to_edge(DOWN, buff=0.35)
     scene.play(Write(title), FadeIn(src))
     scene.wait(0.8)
-    scene.play(GrowArrow(arrow), Write(clang))
+    scene.play(GrowArrow(a1), GrowArrow(a2), FadeIn(dst, shift=RIGHT * 0.4))
     scene.wait(0.5)
-    scene.play(FadeIn(dst, shift=RIGHT * 0.4), Write(cap))
+    scene.play(FadeIn(chip))
+    scene.wait(0.5)
+    scene.play(Write(cap))
     scene.wait(1.6)
     _fade_all(scene)
 
@@ -96,7 +112,8 @@ def _shadow(scene: Scene) -> None:
 
 
 def _clocks(scene: Scene) -> None:
-    title = Text("3. Векторные часы и happens-before", font_size=30).to_edge(UP, buff=0.4)
+    title = Text("3. Векторные часы (vector clocks) и happens-before",
+                 font_size=30).to_edge(UP, buff=0.4)
     rule = Text(
         "доступ упорядочен (старый) ⇔ E ≤ clock[TID]", font_size=22,
     ).next_to(title, DOWN, buff=0.3)
