@@ -1,0 +1,30 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=314159)
+  Write of size 8 at 0x7f00a0000000 by thread T6:
+    #0 worker_number_six /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:123:9 (demo+0x100004a10)
+    #1 thread_start <null> (libsystem_pthread.dylib+0x7d48)
+  Previous read of size 8 at 0x7f00a0000000 by thread T4:
+    #0 worker_number_four /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:456:13 (demo+0x100004b20)
+    #1 thread_start <null> (libsystem_pthread.dylib+0x7d48)
+  Location is global 'shared_counter_with_a_pretty_long_name' at 0x7f00a0000000
+  Thread T1 (tid=111, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 main /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:10:5 (demo+0x100003e8b)
+  Thread T2 (tid=112, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 main /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:11:5 (demo+0x100003e8b)
+  Thread T3 (tid=113, finished) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 main /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:12:5 (demo+0x100003e8b)
+  Thread T4 (tid=114, running) created by thread T2 at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 worker_number_two /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:20:5 (demo+0x100003f0c)
+  Thread T5 (tid=115, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 main /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:21:5 (demo+0x100003f0c)
+  Thread T6 (tid=116, running) created by thread T4 at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib+0x33bac)
+    #1 worker_number_four /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:31:5 (demo+0x100003f0c)
+
+SUMMARY: ThreadSanitizer: data race /tmp/tsan-very-long-build-dir/workspace/src/very_long_module_name.c:123:9 in worker_number_six
+==================

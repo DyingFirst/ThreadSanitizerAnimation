@@ -92,3 +92,12 @@ def test_off_frame_fails_and_in_frame_passes():
         assert_in_frame({"far": far})
     near = Rectangle(width=1, height=1).move_to([0, 0, 0])
     assert_in_frame({"near": near})
+
+
+def test_long_paths_fixture_parses():
+    report = parse_report((FIXTURES / "long_paths.log").read_text())[0]
+    assert len(report.threads) == 6
+    assert len(report.current.stack[0].file) > 60
+    assert report.current.thread_label == "T6"
+    assert report.previous.thread_label == "T4"
+    assert len(report.summary) > 60
