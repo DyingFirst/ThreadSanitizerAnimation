@@ -17,6 +17,7 @@ from manim import (
     YELLOW,
 )
 
+from ..layout import short_loc
 from ..model import ReportMeta
 
 
@@ -45,12 +46,11 @@ def _race_where(meta: ReportMeta, i: int) -> str:
     r = meta.races[i]
     if r.current.stack and r.current.stack[0].line is not None:
         f = r.current.stack[0]
-        return f"{f.file}:{f.line}"
+        return short_loc(f"{f.file}:{f.line}")
     return r.summary or "-"
 
 
-def play_summary(scene: Scene, meta: ReportMeta) -> None:
-    title = Text("Сводка гонок", font_size=34).to_edge(UP, buff=0.5)
+def summary_table(meta: ReportMeta) -> VGroup:
     header = VGroup(
         Text("#", font_size=20),
         Text("место", font_size=20),
@@ -69,9 +69,19 @@ def play_summary(scene: Scene, meta: ReportMeta) -> None:
         ).arrange(RIGHT, buff=0.6)
         rows.append(row)
     table = VGroup(*rows).arrange(DOWN, buff=0.25, aligned_edge=LEFT)
+    if table.width > 12.6:
+        table.scale_to_fit_width(12.6)
+    if table.height > 6.0:
+        table.scale(6.0 / table.height)
+    return table
+
+
+def play_summary(scene: Scene, meta: ReportMeta) -> None:
+    title = Text("Сводка гонок", font_size=34).to_edge(UP, buff=0.5)
+    table = summary_table(meta)
     table.next_to(title, DOWN, buff=0.6)
     table.to_edge(RIGHT, buff=0.8)
     scene.play(Write(title))
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.25))
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in table], lag_ratio=0.25))
     scene.wait(2.0)
     _fade_all(scene)
