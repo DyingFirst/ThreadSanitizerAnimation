@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from manim import FadeOut, Flash, ReplacementTransform
+from manim import FadeOut, Flash
 
 from tsan_animation.layout import _hit
 from tsan_animation.model import ReportMeta
@@ -16,10 +16,23 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class StubScene:
-    """Моделирует попадание mobject-ов на сцену; Flash — transient, не остаётся."""
+    """Моделирует попадание mobject-ов на сцену; Flash — transient, не остаётся.
+
+    В конце каждого play() снимает снапшот видимых mobject-ов — аудит
+    проверяет все снапшоты, а не финальное (пустое) состояние сцены.
+    """
 
     def __init__(self):
         self.mobjects = []
+        self.snapshots = []
+
+    def _add(self, m):
+        # Пропускаем mobject-ы, уже входящие в семейство отслеживаемых
+        # (например, ребёнок группы при ReplacementTransform).
+        if any(m in tracked.get_family() for tracked in self.mobjects):
+            return
+        if m not in self.mobjects:
+            self.mobjects.append(m)
 
     def play(self, *anims, **kw):
         for a in anims:
@@ -30,12 +43,8 @@ class StubScene:
             elif isinstance(a, Flash):
                 pass
             else:
-                if isinstance(a, ReplacementTransform):
-                    old = a.starting_mobject
-                    if old in self.mobjects:
-                        self.mobjects.remove(old)
-                if m not in self.mobjects:
-                    self.mobjects.append(m)
+                self._add(m)
+        self.snapshots.append(list(self.mobjects))
 
     def remove(self, m):
         if m in self.mobjects:
@@ -51,15 +60,18 @@ class StubScene:
 def _run(builder):
     scene = StubScene()
     builder(scene)
-    return scene.mobjects
+    return scene
 
 
-def _assert_clean(mobjects):
-    for i in range(len(mobjects)):
-        for j in range(i + 1, len(mobjects)):
-            assert not _hit(mobjects[i], mobjects[j], 0.05), (
-                f"{type(mobjects[i]).__name__} × {type(mobjects[j]).__name__}: пересекаются"
-            )
+def _assert_clean(scene):
+    assert scene.snapshots, "аудит не увидел ни одного play()"
+    for snapshot in scene.snapshots:
+        for i in range(len(snapshot)):
+            for j in range(i + 1, len(snapshot)):
+                assert not _hit(snapshot[i], snapshot[j], 0.05), (
+                    f"{type(snapshot[i]).__name__} × {type(snapshot[j]).__name__}: "
+                    "пересекаются"
+                )
 
 
 def test_intro_no_overlaps():
