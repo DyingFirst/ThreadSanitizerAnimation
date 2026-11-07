@@ -133,6 +133,7 @@ def race_layout(report: RaceReport, steps: list[MechStep],
     shadow = VGroup(shadow_title, shadow_cells).arrange(DOWN, buff=0.15)
     shadow.next_to(cell, RIGHT, buff=0.7)
     filled_cell = shadow_entry(sc.tid, sc.epoch, sc.rw)
+    filled_cell.move_to(shadow_cells[0])
 
     # подписи доступов — столбиком над ячейкой, цвет = цвет потока
     prev_acc, cur_acc = report.previous, report.current
@@ -204,6 +205,7 @@ def play_race(scene: Scene, report: RaceReport, index: int, total: int) -> None:
         elif st.kind == "shadow_write":
             scene.play(ReplacementTransform(lay.shadow_cells[0], lay.filled_cell))
             lay.shadow_cells[0].become(lay.filled_cell)
+            scene.remove(lay.filled_cell)
         elif st.kind == "access_cur":
             scene.play(Create(lay.cur_arrow), Write(lay.cur_label), Indicate(lay.cell, color=YELLOW))
         elif st.kind == "clock_check":

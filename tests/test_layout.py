@@ -86,3 +86,11 @@ def test_long_paths_fixture_parses():
     assert report.current.thread_label == "T6"
     assert report.previous.thread_label == "T4"
     assert len(report.summary) > 60
+
+
+def test_filled_cell_placed_on_grid_slot():
+    report = parse_report((FIXTURES / "golden_apple_clang.log").read_text())[0]
+    lay = race_layout(report, reconstruct_mechanism(report), title="t")
+    cx, cy = lay.filled_cell.get_center()[:2]
+    sx, sy = lay.shadow_cells[0].get_center()[:2]
+    assert abs(cx - sx) < 0.01 and abs(cy - sy) < 0.01
