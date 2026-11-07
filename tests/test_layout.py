@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
-from manim import Arrow, Rectangle, VGroup, config
+from manim import Arrow, Rectangle, VGroup
 
+from tsan_animation.layout import assert_in_frame, assert_no_overlaps
 from tsan_animation.parser import parse_report
 from tsan_animation.reconstruct import reconstruct_mechanism
 from tsan_animation.scenes.race import race_layout
@@ -27,37 +28,21 @@ def _zones(report):
         "panel": lay.panel,
         "prev_label": lay.prev_label,
         "cur_label": lay.cur_label,
+        "prev_arrow": lay.prev_arrow,
+        "cur_arrow": lay.cur_arrow,
     }
 
 
 def _assert_clean(zones, name):
-    items = list(zones.items())
-    for i in range(len(items)):
-        for j in range(i + 1, len(items)):
-            (na, a), (nb, b) = items[i], items[j]
-            ix = min(a.get_right()[0], b.get_right()[0]) - max(a.get_left()[0], b.get_left()[0])
-            iy = min(a.get_top()[1], b.get_top()[1]) - max(a.get_bottom()[1], b.get_bottom()[1])
-            assert not (ix > 0.05 and iy > 0.05), \
-                f"{name}: {na} × {nb} пересекаются ({ix:.2f}×{iy:.2f})"
-    fw, fh = config.frame_width / 2, config.frame_height / 2
-    for n, m in items:
-        assert m.get_left()[0] >= -fw - 0.05, f"{name}: {n} вышел за левый край"
-        assert m.get_right()[0] <= fw + 0.05, f"{name}: {n} вышел за правый край"
-        assert m.get_bottom()[1] >= -fh - 0.05, f"{name}: {n} вышел за нижний край"
-        assert m.get_top()[1] <= fh + 0.05, f"{name}: {n} вышел за верхний край"
+    assert_no_overlaps(zones)
+    assert_in_frame(zones)
 
 
-def test_layout_golden_no_overlaps():
-    report = parse_report((FIXTURES / "golden_apple_clang.log").read_text())[0]
-    _assert_clean(_zones(report), "golden")
-
-
-def test_layout_heap_no_overlaps():
-    report = parse_report((FIXTURES / "race_heap.log").read_text())[0]
-    _assert_clean(_zones(report), "heap")
-
-
-from tsan_animation.layout import assert_in_frame, assert_no_overlaps
+@pytest.mark.parametrize("fixture", ["golden_apple_clang.log", "race_heap.log",
+                                     "long_paths.log"])
+def test_layout_no_overlaps(fixture):
+    report = parse_report((FIXTURES / fixture).read_text())[0]
+    _assert_clean(_zones(report), fixture)
 
 
 def test_overlapping_rects_fail():
