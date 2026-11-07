@@ -50,3 +50,11 @@ def test_two_races_summary():
     joined = "\n".join(frames)
     assert "обнаружено гонок: 2" in joined
     assert "'a'" in joined and "'b'" in joined
+
+
+def test_ascii_titles_updated():
+    frames = render_ascii_frames(_meta(), with_intro=True)
+    joined = "\n".join(frames)
+    assert "1. Сборка с инструментацией" in joined
+    assert "3. Векторные часы (vector clocks) и happens-before" in joined
+    assert "vector clocks, happens-before-based race detection" in joined

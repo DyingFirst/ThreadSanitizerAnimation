@@ -5,6 +5,7 @@ from manim import (
     DOWN,
     FadeIn,
     FadeOut,
+    GREY_A,
     LaggedStart,
     LEFT,
     ORIGIN,
@@ -17,7 +18,7 @@ from manim import (
     YELLOW,
 )
 
-from ..layout import short_loc
+from ..layout import fit_text, short_loc
 from ..model import ReportMeta
 
 
@@ -29,6 +30,8 @@ def _fade_all(scene: Scene) -> None:
 def play_title(scene: Scene, meta: ReportMeta) -> None:
     rows = [
         Text("ThreadSanitizer", font_size=48),
+        fit_text("vector clocks, happens-before-based race detection",
+                 20, 11.0, color=GREY_A),
         Text("анимация отчёта", font_size=28),
         Text(f"источник: {meta.source}", font_size=22),
     ]

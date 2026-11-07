@@ -69,7 +69,7 @@ def _report_lines(report) -> list[str]:
 
 def _intro_frames() -> list[str]:
     return [
-        _frame("1. Инструментация", _box([
+        _frame("1. Сборка с инструментацией", _box([
             "clang -fsanitize=thread вставляет перед каждым доступом к памяти",
             "вызовы runtime TSan: __tsan_read8 / __tsan_write8.",
         ])),
@@ -77,7 +77,7 @@ def _intro_frames() -> list[str]:
             "1 гранул app-памяти (8 байт) → 4 shadow-ячейки",
             "ячейка = (TID, E, R/W): кто, в какую эпоху, чем трогал последним",
         ])),
-        _frame("3. Векторные часы и happens-before", _box([
+        _frame("3. Векторные часы (vector clocks) и happens-before", _box([
             "доступ упорядочен (старый) ⇔ E ≤ clock[TID]",
             "unlock(m): release — m.clock ← clock потока",
             "lock(m): acquire — clock потока ← merge с m.clock",
@@ -142,7 +142,10 @@ def render_ascii_frames(meta: ReportMeta, with_intro: bool = False) -> list[str]
     frames: list[str] = []
     if with_intro:
         frames += _intro_frames()
-    title_body = [f"источник: {meta.source}"]
+    title_body = [
+        "vector clocks, happens-before-based race detection",
+        f"источник: {meta.source}",
+    ]
     if meta.pid is not None:
         title_body.append(f"pid: {meta.pid}")
     title_body.append(f"обнаружено гонок: {len(meta.races)}")

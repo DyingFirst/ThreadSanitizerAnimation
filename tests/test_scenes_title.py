@@ -20,6 +20,28 @@ def test_title_renders(render_scene):
     assert render_scene(build, name="title").exists()
 
 
+def test_title_has_vector_clocks_subtitle():
+    from tsan_animation.scenes.title import play_title
+    texts = []
+
+    class _Stub:
+        mobjects = []
+
+        def play(self, *anims, **kw):
+            texts.extend(getattr(a.mobject, "text", "") for a in anims)
+
+        def wait(self, *a, **kw):
+            pass
+
+        def clear(self):
+            pass
+
+    play_title(_Stub(), _meta())
+    # manim Text.text хранит строку без пробелов — сравниваем нормализованно
+    expected = "vector clocks, happens-before-based race detection".replace(" ", "")
+    assert any(expected in t.replace(" ", "") for t in texts if t)
+
+
 def test_summary_renders(render_scene):
     def build(scene):
         play_summary(scene, _meta())
