@@ -27,8 +27,8 @@ def test_intro_titles():
     play_intro(scene)
     # manim Text.text хранит строку без пробелов — сравниваем без пробелов
     titles = [t.replace(" ", "") for t in scene.titles]
-    assert "1.Сборкасинструментацией".replace(" ", "") in titles
-    assert "3.Векторныечасы(vectorclocks)иhappens-before".replace(" ", "") in titles
+    assert "1.Сборкасинструментацией" in titles
+    assert "3.Векторныечасы(vectorclocks)иhappens-before" in titles
 
 
 def test_intro_renders(render_scene):
