@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import main
-from tsan_animation.parser import parse_report
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

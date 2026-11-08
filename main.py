@@ -16,7 +16,7 @@ def main() -> int:
         print("Гонок не найдено — нечего анимировать.", file=sys.stderr)
         return 1
     meta = ReportMeta(source="race_demo.c", races=races)
-    print(f"Найдено гонок: {len(races)}; рендер (qm)…")
+    print(f"Найдено гонок: {len(races)}; рендер (720p)…")
     print(f"Готово: {render_movie(meta, out=OUT)}")
     return 0
 
