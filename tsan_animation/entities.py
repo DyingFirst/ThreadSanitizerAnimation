@@ -78,7 +78,7 @@ def report_panel(lines: list[str], font_size: int = 16) -> VGroup:
 
 
 def code_panel(lines: list[str], highlight: str = "", hl_color=YELLOW,
-               comment_color=None) -> VGroup:
+               comment_color=None, font_size: int = 19) -> VGroup:
     """Панель кода: `highlight`-подстрока красится в hl_color,
     комментарии «// …» — в comment_color (если задан)."""
     texts = []
@@ -88,6 +88,6 @@ def code_panel(lines: list[str], highlight: str = "", hl_color=YELLOW,
             t2c[highlight] = hl_color
         if comment_color is not None and "//" in line:
             t2c[line[line.index("//"):]] = comment_color
-        texts.append(Text(line, font_size=19, t2c=t2c or None))
+        texts.append(Text(line, font_size=font_size, t2c=t2c or None))
     body = VGroup(*texts).arrange(DOWN, aligned_edge=LEFT, buff=0.14)
     return _box(body, _PANEL_FILL)
