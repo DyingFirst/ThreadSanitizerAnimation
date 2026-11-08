@@ -1,9 +1,9 @@
-# tsan_animation — анимация отчётов ThreadSanitizer
+# tsan_animation — анимация гонки данных ThreadSanitizer
 
-Строит видео-анимацию (MP4) гонок данных **по реальным результатам работы
-ThreadSanitizer**: дорожки потоков, конфликтующие доступы со стеками из
-отчёта, механика детектирования (shadow memory, векторные часы) и текст
-WARNING. Учебный проект по реверс-инжинирингу (TSan v2, happens-before).
+Компилирует `examples/race_demo.c` с `-fsanitize=thread`, ловит **настоящую**
+гонку (два потока без синхронизации инкрементируют `counter`) и рендерит
+MP4-ролик: обучающий пролог → заставка → сцена гонки → сводка. Учебный
+проект по реверс-инжинирингу (TSan v2, happens-before).
 
 ## Установка
 
@@ -12,65 +12,40 @@ python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Нужен `ffmpeg` в PATH (`brew install ffmpeg`). Для режимов `--run`/`--demo` —
-clang с `-fsanitize=thread` (на macOS: `clang -fsanitize=thread` работает).
+Нужны `ffmpeg` в PATH (`brew install ffmpeg`) и `clang` с
+`-fsanitize=thread` (на macOS входит в Xcode CLT).
 
-## Использование
-
-```bash
-# по готовому логу (снятым на любой машине, например на Linux):
-.venv/bin/python -m tsan_animation --log race.log --intro -q qm -o race.mp4
-
-# прогнать свой TSan-бинарник (аргументы после --):
-.venv/bin/python -m tsan_animation --run ./my_bench -- -n 4
-
-# встроенное демо: компилирует examples/race_demo.c и анимирует его гонку
-.venv/bin/python -m tsan_animation --demo
-```
-
-Флаги: `--intro` (обучающий пролог ~90 c), `--max-races N`, `-q ql|qm`
-(черновик/финал), `-o OUT.mp4` (по умолчанию `tsan_report.mp4`),
-`--format mp4|ascii|live` (видео / ASCII-файл / live в терминале),
-`--fps N` (кадров/с для `--format live`, по умолчанию `3`).
-
-Как снять лог на другой машине:
+## Запуск
 
 ```bash
-clang -fsanitize=thread -g -o prog prog.c   # или gcc
-./prog 2>race.log                            # гонки пишутся в stderr
+.venv/bin/python main.py
 ```
 
-## ASCII и live-версии
+Скрипт сам соберёт демо, отчитается «Найдено гонок: 1», отрендерит
+(720p, ~минута) и оставит `tsan_report.mp4`. Имя файла — константа
+`OUT` в `main.py`.
 
-Та же анимация в текстовых форматах (без manim-видео):
+## Что видно в ролике
 
-```bash
-# кадры в текстовый файл (рамки-разделители с номерами кадров)
-.venv/bin/python -m tsan_animation --demo --format ascii -o race_report.txt
-
-# «кино» прямо в терминале: кадры перерисовываются на месте (Ctrl+C — выход)
-.venv/bin/python -m tsan_animation --demo --format live --fps 3
-```
-
-Для live нужен терминал от ~100 колонок. Флаг `-q` в текстовых форматах
-игнорируется (с предупреждением).
-
-## Что показывает анимация
-
-1. **Заставка** — источник, pid, число гонок; подзаголовок
-   «vector clocks, happens-before-based race detection».
-2. **Для каждой гонки** — дорожки потоков (создание из отчёта), оба
-   конфликтующих доступа (`файл:строка` из стеков), теневая память
-   (4 ячейки `(TID, E, R/W)` на 8 байт), проверка `E ≤ clock[TID]`,
-   вердикт DATA RACE и реальный текст WARNING со стеками.
-3. **Сводка** — таблица всех гонок.
+1. **Пролог** (~90 с): «1. Сборка с инструментацией» — как clang вставляет
+   `__tsan_write8`; «2. Теневая память» — 4 shadow-ячейки на 8 байт;
+   «3. Векторные часы (vector clocks)» — happens-before через мьютекс.
+2. **Заставка** — источник, pid, число гонок; подзаголовок «vector clocks,
+   happens-before-based race detection».
+3. **Сцена гонки** (данные — только реальные, из отчёта): дорожки потоков
+   с tid; оба конфликтующих доступа со стеками `файл:строка`; shadow-грид
+   `(TID, E, R/W)`; проверка векторных часов `E > clock[TID]`; вердикт
+   **DATA RACE** и настоящий текст `WARNING` со стеками.
+4. **Сводка** — таблица всех гонок.
 
 ## Разработка
 
 ```bash
-.venv/bin/python -m pytest -v   # все тесты, включая рендер-смоуки
+.venv/bin/python -m pytest -v   # парсер, реконструкция, раскладка, смоуки
 ```
 
 Структура: `parser.py`/`runner.py`/`reconstruct.py` — логика без manim;
-`entities.py`/`scenes/` — визуализация; `layout.py` — текстовые подписи,
-подгонка ширины, проверка коллизий; `cli.py` — связка.
+`layout.py` — подписи/подгонка ширины/проверка коллизий;
+`entities.py`/`scenes/` — визуализация; `main.py` — вход. Раскладка сцен
+проверяется автоматическим тестом на пересечения (стрелки — как отрезки).
+Спеки и планы — в `docs/superpowers/`.
