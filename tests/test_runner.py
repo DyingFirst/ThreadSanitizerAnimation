@@ -21,10 +21,10 @@ def test_compile_and_run_finds_race(tmp_path):
     assert races[0].location.name == "counter"
 
 
-def test_run_passes_args_and_captures_only_stderr(tmp_path):
+def test_run_captures_only_stderr(tmp_path):
     src = tmp_path / "noop.c"
     src.write_text("int main(void) { return 0; }\n")
     binary = compile_demo(source=str(src), out_dir=str(tmp_path / "out"))
-    rc, stderr = run_tsan_binary(binary, [])
+    rc, stderr = run_tsan_binary(binary)
     assert rc == 0
     assert stderr == ""

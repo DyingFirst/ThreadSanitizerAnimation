@@ -11,13 +11,12 @@ TSAN_OPTIONS = "exitcode=66:symbolize=1"
 DEMO_SOURCE = Path(__file__).resolve().parent.parent / "examples" / "race_demo.c"
 
 
-def run_tsan_binary(bin_path: str, args: list[str] | None = None,
-                    timeout: float = 60.0) -> tuple[int, str]:
+def run_tsan_binary(bin_path: str, timeout: float = 60.0) -> tuple[int, str]:
     """Запускает TSan-бинарник, возвращает (код возврата, stderr)."""
     env = dict(os.environ, TSAN_OPTIONS=TSAN_OPTIONS)
     try:
         proc = subprocess.run(
-            [bin_path, *(args or [])], env=env, capture_output=True,
+            [bin_path], env=env, capture_output=True,
             text=True, timeout=timeout,
         )
         return proc.returncode, proc.stderr
