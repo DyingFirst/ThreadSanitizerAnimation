@@ -1,23 +1,27 @@
-"""Рендер анимации демо-гонки ThreadSanitizer: python main.py."""
+"""Рендерит два ролика про ThreadSanitizer: python main.py."""
 import sys
 
-from tsan_animation.model import ReportMeta
-from tsan_animation.parser import parse_report
-from tsan_animation.runner import compile_demo, run_tsan_binary
-from tsan_animation.scenes.movie import render_movie
+from tsan_animation.runner import NO_RACE_DEMO, RACE_DEMO, run_example
+from tsan_animation.scenes.movie import render
+from tsan_animation.scenes.simple_race import play_race_movie
+from tsan_animation.scenes.simple_safe import play_safe_movie
 
-OUT = "tsan_report.mp4"  # куда положить ролик
+OUT_RACE = "race_demo.mp4"
+OUT_NO_RACE = "no_race_demo.mp4"
 
 
 def main() -> int:
-    _, text = run_tsan_binary(compile_demo())
-    races = parse_report(text)
-    if not races:
+    race = run_example(RACE_DEMO)
+    if not race.races:
         print("Гонок не найдено — нечего анимировать.", file=sys.stderr)
         return 1
-    meta = ReportMeta(source="race_demo.c", races=races)
-    print(f"Найдено гонок: {len(races)}; рендер (720p)…")
-    print(f"Готово: {render_movie(meta, out=OUT)}")
+    print("Ролик 1/2: гонка (race_demo.c)…")
+    render(lambda scene: play_race_movie(scene, race), OUT_RACE)
+    print(f"Готово: {OUT_RACE}")
+    print("Ролик 2/2: с мьютексом (no_race_demo.c)…")
+    safe = run_example(NO_RACE_DEMO)
+    render(lambda scene: play_safe_movie(scene, safe), OUT_NO_RACE)
+    print(f"Готово: {OUT_NO_RACE}")
     return 0
 
 
