@@ -37,3 +37,10 @@ def test_race_scene_renders(render_scene):
         play_race_movie(scene, _race_run())
 
     assert render_scene(build, name="simple_race").exists()
+
+
+def test_safe_scene_renders(render_scene):
+    def build(scene):
+        play_safe_movie(scene, _safe_run())
+
+    assert render_scene(build, name="simple_safe").exists()
