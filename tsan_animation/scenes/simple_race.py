@@ -104,7 +104,8 @@ def play_race_movie(scene: Scene, run: ExampleRun) -> None:
     a1 = sim.arrow("T1")
     scene.play(FadeIn(a1))
     cap2 = big_caption("T1 прочитал 5")
-    scene.play(Write(cap2))
+    # подгонка (аудит Task 6): cap ещё на экране — убираем в той же анимации
+    scene.play(FadeOut(cap), Write(cap2))
     scene.wait(0.8)
     scene.play(FadeOut(cap2))
     cap3 = big_caption("T2 прочитал ТО ЖЕ 5 — T1 ещё не записал!")

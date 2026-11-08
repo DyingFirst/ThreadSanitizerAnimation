@@ -59,7 +59,9 @@ def play_safe_movie(scene: Scene, run: ExampleRun) -> None:
     scene.play(FadeIn(worker.panel), Write(cap))
     scene.play(worker.light(worker.find("mutex_lock")))
     cap2 = big_caption("lock: ЗАНЯЛ замок — теперь работаю только я")
-    scene.play(Write(cap2))
+    # подгонка (аудит Task 6): cap ещё на экране — убираем в той же анимации,
+    # иначе две подписи накладываются внизу кадра
+    scene.play(FadeOut(cap), Write(cap2))
     scene.wait(1.5)
     scene.play(FadeOut(cap2))
     scene.play(worker.light(worker.find("counter++"), color=ORANGE))
@@ -83,7 +85,8 @@ def play_safe_movie(scene: Scene, run: ExampleRun) -> None:
     a1 = sim.arrow("T1")
     scene.play(FadeIn(a1))
     cap2 = big_caption("T1 занял замок и прибавляет")
-    scene.play(Write(cap2))
+    # подгонка (аудит Task 6): убираем предыдущую подпись вместе с новой
+    scene.play(FadeOut(cap), Write(cap2))
     scene.wait(1.2)
     scene.play(FadeOut(cap2))
     cap3 = big_caption("T2: ЗАНЯТО — ждём…")

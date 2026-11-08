@@ -4,9 +4,17 @@
 Харнесс (StubScene + _assert_clean) оставлен для аудита новых сцен (Task 6);
 старые intro/race/title-сцены вырезаны в Task 5.
 """
+from pathlib import Path
+
 from manim import FadeOut, Flash
 
 from tsan_animation.layout import _hit
+from tsan_animation.parser import parse_report
+from tsan_animation.runner import ExampleRun
+from tsan_animation.scenes.simple_race import play_race_movie
+from tsan_animation.scenes.simple_safe import play_safe_movie
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class StubScene:
@@ -66,3 +74,16 @@ def _assert_clean(scene):
                     f"{type(snapshot[i]).__name__} × {type(snapshot[j]).__name__}: "
                     "пересекаются"
                 )
+
+
+def test_race_movie_no_overlaps():
+    run = ExampleRun(
+        stdout="counter=173521\n", stderr="",
+        races=parse_report((FIXTURES / "golden_apple_clang.log").read_text()),
+    )
+    _assert_clean(_run(lambda scene: play_race_movie(scene, run)))
+
+
+def test_safe_movie_no_overlaps():
+    safe = ExampleRun(stdout="counter=200000\n", stderr="", races=[])
+    _assert_clean(_run(lambda scene: play_safe_movie(scene, safe)))
