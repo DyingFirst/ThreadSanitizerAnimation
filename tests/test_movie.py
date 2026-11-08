@@ -21,3 +21,12 @@ def test_movie_scene_holds_meta_and_no_flags():
     scene = MovieScene(meta=meta)
     assert scene.meta is meta
     assert not hasattr(scene, "with_intro")  # флага больше нет
+
+
+def test_quality_constant_is_valid_manim_quality():
+    from manim._config.utils import ManimConfig
+
+    from tsan_animation.scenes.movie import QUALITY
+
+    cfg = ManimConfig()  # KeyError, если значение невалидно
+    cfg.quality = QUALITY

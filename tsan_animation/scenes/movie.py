@@ -11,7 +11,7 @@ from .intro import play_intro
 from .race import play_race
 from .title import play_summary, play_title
 
-QUALITY = "qm"  # 720p60 — финальное качество
+QUALITY = "medium_quality"  # 720p — финальное качество
 
 
 class MovieScene(Scene):
