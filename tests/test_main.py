@@ -20,7 +20,7 @@ def test_main_renders_both_movies(monkeypatch, capsys):
     rendered = []
 
     def fake_run_example(source):
-        return _race_run() if "race_demo" in str(source) else safe
+        return _race_run() if "no_race" not in str(source) else safe
 
     monkeypatch.setattr(main, "run_example", fake_run_example)
     monkeypatch.setattr(main, "render", lambda build, out: rendered.append(out))

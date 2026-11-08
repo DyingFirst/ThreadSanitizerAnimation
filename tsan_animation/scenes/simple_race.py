@@ -111,7 +111,9 @@ def play_race_movie(scene: Scene, run: ExampleRun) -> None:
     cap3 = big_caption("T2 прочитал ТО ЖЕ 5 — T1 ещё не записал!")
     scene.play(FadeIn(sim.arrow("T2")), Indicate(sim.cell, color=YELLOW), Write(cap3))
     scene.wait(1.6)
-    scene.play(FadeOut(cap), FadeOut(cap3))
+    # cap уже погашен выше (подгонка Task 6) — повторный FadeOut ре-добавил бы
+    # mobject на сцену с opacity 1, и старая подпись наложилась бы на новую
+    scene.play(FadeOut(cap3))
     new_value = sim.value_text("6").next_to(sim.cell, DOWN, buff=0.4)
     scene.play(ReplacementTransform(sim.value, new_value))
     sim.value = new_value

@@ -16,7 +16,6 @@ from manim import (
     Text,
     UP,
     Write,
-    YELLOW,
 )
 
 from ..entities import report_panel
@@ -93,7 +92,9 @@ def play_safe_movie(scene: Scene, run: ExampleRun) -> None:
     scene.play(FadeIn(sim.arrow("T2")), Indicate(sim.lock, color=RACE_RED), Write(cap3))
     scene.wait(1.4)
     opened = sim.lock_label("ОТКРЫТ").move_to(sim.lock)
-    scene.play(ReplacementTransform(sim.lock, opened), FadeOut(cap), FadeOut(cap3))
+    # cap уже погашен выше (подгонка Task 6) — повторный FadeOut ре-добавил бы
+    # mobject на сцену с opacity 1, и старая подпись наложилась бы на новую
+    scene.play(ReplacementTransform(sim.lock, opened), FadeOut(cap3))
     sim.lock = opened
     cap4 = big_caption("T1 отпустил замок → T2 зашёл и прибавил")
     new_value = sim.value_text("6").next_to(sim.cell, DOWN, buff=0.4)
