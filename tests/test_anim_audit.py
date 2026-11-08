@@ -1,18 +1,12 @@
 # tests/test_anim_audit.py
-"""Постоянный аудит: полные play-последовательности сцен без пересечений mobject-ов."""
-from pathlib import Path
+"""Постоянный аудит: полные play-последовательности сцен без пересечений mobject-ов.
 
-import pytest
+Харнесс (StubScene + _assert_clean) оставлен для аудита новых сцен (Task 6);
+старые intro/race/title-сцены вырезаны в Task 5.
+"""
 from manim import FadeOut, Flash
 
 from tsan_animation.layout import _hit
-from tsan_animation.model import ReportMeta
-from tsan_animation.parser import parse_report
-from tsan_animation.scenes.intro import play_intro
-from tsan_animation.scenes.race import play_race
-from tsan_animation.scenes.title import play_summary, play_title
-
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class StubScene:
@@ -72,20 +66,3 @@ def _assert_clean(scene):
                     f"{type(snapshot[i]).__name__} × {type(snapshot[j]).__name__}: "
                     "пересекаются"
                 )
-
-
-def test_intro_no_overlaps():
-    _assert_clean(_run(play_intro))
-
-
-@pytest.mark.parametrize("fixture", [
-    "golden_apple_clang.log", "race_heap.log", "long_paths.log",
-])
-def test_title_race_summary_no_overlaps(fixture):
-    meta = ReportMeta(source=fixture, races=parse_report((FIXTURES / fixture).read_text()))
-    for builder in (
-        lambda s: play_title(s, meta),
-        lambda s: play_race(s, meta.races[0], 1, len(meta.races)),
-        lambda s: play_summary(s, meta),
-    ):
-        _assert_clean(_run(builder))

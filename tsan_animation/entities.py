@@ -61,15 +61,6 @@ def shadow_entry(tid: str | None, epoch: int | None, rw: str | None) -> VGroup:
     return VGroup(rect, txt)
 
 
-def clock_bar(title: str, entries: dict[str, int]) -> VGroup:
-    head = Text(title, font_size=20)
-    chips = VGroup(
-        *[Text(f"{k}:{v}", font_size=19) for k, v in entries.items()],
-    ).arrange(RIGHT, buff=0.35)
-    inner = VGroup(head, chips).arrange(DOWN, buff=0.1)
-    return _box(inner, _PANEL_FILL)
-
-
 def report_panel(lines: list[str], font_size: int = 16) -> VGroup:
     texts = VGroup(
         *[Text(line, font_size=font_size) for line in lines],

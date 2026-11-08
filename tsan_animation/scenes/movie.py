@@ -1,36 +1,28 @@
-"""Сборка всех частей в один ролик и программный рендер."""
+"""Программный рендер одной сцены в MP4."""
 from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Callable
 
 from manim import Scene, tempconfig
 
-from ..model import ReportMeta
-from .intro import play_intro
-from .race import play_race
-from .title import play_summary, play_title
-
-QUALITY = "medium_quality"  # 720p — финальное качество
+QUALITY = "medium_quality"  # 720p30
 
 
-class MovieScene(Scene):
-    """Пролог → заставка → все гонки → сводка. Интро — всегда."""
+class BuiltScene(Scene):
+    """Сцена, исполняющая переданный сценарий build(scene)."""
 
-    def __init__(self, meta: ReportMeta, **kwargs):
+    def __init__(self, build: Callable[["BuiltScene"], None], **kwargs):
         super().__init__(**kwargs)
-        self.meta = meta
+        self._build = build
 
     def construct(self) -> None:
-        play_intro(self)
-        play_title(self, self.meta)
-        for i, report in enumerate(self.meta.races, 1):
-            play_race(self, report, index=i, total=len(self.meta.races))
-        play_summary(self, self.meta)
+        self._build(self)
 
 
-def render_movie(meta: ReportMeta, out: str | None = None) -> Path:
-    """Рендерит ролик (с интро, качество QUALITY); при out — копирует туда."""
+def render(build: Callable[[Scene], None], out: str) -> Path:
+    """Рендерит сцену в MP4 и копирует в out. Возвращает путь к out."""
     with tempconfig(
         {
             "quality": QUALITY,
@@ -40,10 +32,8 @@ def render_movie(meta: ReportMeta, out: str | None = None) -> Path:
             "output_file": "tsan_movie",
         }
     ):
-        scene = MovieScene(meta=meta)
+        scene = BuiltScene(build)
         scene.render()
         mp4 = Path(scene.renderer.file_writer.movie_file_path)
-    if out:
-        shutil.copyfile(mp4, out)
-        return Path(out)
-    return mp4
+    shutil.copyfile(mp4, out)
+    return Path(out)
