@@ -76,9 +76,9 @@ def _how_caught(scene: Scene) -> None:
     ).to_edge(LEFT, buff=0.8).shift(UP * 0.3)
     after = code_panel(
         [
-            "__tsan_read8(&counter);",
+            "__tsan_read4(&counter);",
             "counter = counter + 1;",
-            "__tsan_write8(&counter);",
+            "__tsan_write4(&counter);",
         ],
         highlight="__tsan_", hl_color=ORANGE, font_size=20,
     ).to_edge(RIGHT, buff=0.8).shift(UP * 0.3)
