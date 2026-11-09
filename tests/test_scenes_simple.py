@@ -44,3 +44,47 @@ def test_safe_scene_renders(render_scene):
         play_safe_movie(scene, _safe_run())
 
     assert render_scene(build, name="simple_safe").exists()
+
+
+class _TextSnap:
+    """Собирает тексты всех mobject-ов, попадающих на сцену (без рендера)."""
+
+    def __init__(self):
+        self.mobjects, self.texts = [], set()
+
+    def play(self, *anims, **kw):
+        for a in anims:
+            m = getattr(a, "mobject", None)
+            if m is not None and m not in self.mobjects:
+                self.mobjects.append(m)
+                for sub in m.get_family():
+                    t = getattr(sub, "text", None)
+                    if t:
+                        self.texts.add(t.replace(" ", ""))
+
+    def wait(self, *a, **kw):
+        pass
+
+    def clear(self):
+        pass
+
+
+def test_race_movie_how_caught():
+    scene = _TextSnap()
+    play_race_movie(scene, _race_run())
+    joined = "".join(scene.texts)
+    for needle in [
+        "КакThreadSanitizerПОЙМАЛ",
+        "триприёма",
+        "ПРИЁМ1",
+        "ПРИЁМ2",
+        "ПРИЁМ3",
+        "__tsan_read8(&counter);",
+        "__tsan_write8(&counter);",
+        "(T1,5,W)",
+        "5>0",
+        "НЕВИДЕЛзаписьT1",
+        "happens-before",
+        "числаусловные—механиканастоящая",
+    ]:
+        assert needle in joined, f"в ролике нет строки: {needle!r}"

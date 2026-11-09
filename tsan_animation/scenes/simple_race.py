@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 from manim import (
+    Arrow,
+    BLUE,
     DOWN,
     FadeIn,
     FadeOut,
+    GrowArrow,
     GREY_A,
     Indicate,
     LEFT,
@@ -12,6 +15,7 @@ from manim import (
     ORANGE,
     ReplacementTransform,
     RIGHT,
+    RoundedRectangle,
     Scene,
     Text,
     UP,
@@ -20,10 +24,16 @@ from manim import (
     YELLOW,
 )
 
-from ..entities import report_panel
+from ..entities import (
+    code_panel,
+    memory_cell,
+    report_panel,
+    shadow_entry,
+    thread_lane,
+)
 from ..layout import short_loc
 from ..runner import ExampleRun, RACE_DEMO
-from ..theme import RACE_RED
+from ..theme import RACE_RED, thread_color
 from .walkthrough import (
     CodeWalkthrough,
     ExecSim,
@@ -47,6 +57,101 @@ def warning_line(run: ExampleRun) -> str:
     f = r.current.stack[0] if r.current.stack else None
     place = f"{f.file}:{f.line}" if f is not None and f.line is not None else "?"
     return f"WARNING: ThreadSanitizer: data race  ({short_loc(place)})"
+
+
+def _how_caught(scene: Scene) -> None:
+    """Фаза «Как TSan ПОЙМАЛ»: три приёма на нашем counter."""
+    # титул фазы
+    head = Text(
+        "Как ThreadSanitizer ПОЙМАЛ эту гонку?", font_size=38,
+    ).to_edge(UP, buff=1.0)
+    sub = Text("три приёма", font_size=26, color=GREY_A).next_to(head, DOWN, buff=0.3)
+    scene.play(Write(head), FadeIn(sub))
+    scene.wait(1.5)
+    fade_all(scene)
+
+    # ПРИЁМ 1: инструментация — код до/после
+    before = code_panel(
+        ["counter++;"], font_size=24,
+    ).to_edge(LEFT, buff=0.8).shift(UP * 0.3)
+    after = code_panel(
+        [
+            "__tsan_read8(&counter);",
+            "counter = counter + 1;",
+            "__tsan_write8(&counter);",
+        ],
+        highlight="__tsan_", hl_color=ORANGE, font_size=20,
+    ).to_edge(RIGHT, buff=0.8).shift(UP * 0.3)
+    arrow = Arrow(
+        before.get_right() + RIGHT * 0.4, after.get_left() + LEFT * 0.4,
+        stroke_width=5, buff=0.05,
+    )
+    chip_bg = RoundedRectangle(width=3.2, height=0.6, corner_radius=0.12)
+    chip_bg.set_stroke(BLUE, 1.5).set_fill(BLUE, 0.3)
+    chip = VGroup(
+        chip_bg, Text("clang -fsanitize=thread", font_size=16).move_to(chip_bg),
+    ).next_to(arrow, UP, buff=0.15)
+    cap = big_caption("каждое чтение и запись теперь проходит через TSan")
+    scene.play(
+        FadeIn(before), FadeIn(after, shift=RIGHT * 0.3),
+        GrowArrow(arrow), FadeIn(chip), Write(cap),
+    )
+    scene.wait(1.5)
+    # подгонка-правило: гасим старую подпись в том же play, что пишет новую
+    cap2 = big_caption("ПРИЁМ 1: clang сам вставил вызовы TSan в каждый доступ к памяти")
+    scene.play(FadeOut(cap), Write(cap2))
+    scene.wait(1.8)
+    fade_all(scene)
+
+    # ПРИЁМ 2: тень (shadow memory)
+    lane = thread_lane("T1").to_edge(LEFT, buff=0.9).shift(UP * 0.6)
+    cell = memory_cell("counter", "int").move_to([0.6, 0.6, 0])
+    shadow = shadow_entry("T1", 5, "W").next_to(cell, RIGHT, buff=0.7)
+    shadow_label = Text(
+        "ТЕНЬ counter", font_size=16, color=GREY_A,
+    ).next_to(shadow, UP, buff=0.15)
+    a1 = Arrow(
+        lane.get_right(), cell.get_left(),
+        buff=0.08, stroke_width=5, color=thread_color("T1"),
+    )
+    cap = big_caption("запись T1 попала в ТЕНЬ: кто трогал последним")
+    scene.play(FadeIn(lane), FadeIn(cell), FadeIn(a1), Write(cap))
+    scene.play(FadeIn(shadow, shift=RIGHT * 0.2), FadeIn(shadow_label))
+    scene.wait(1.5)
+    cap2 = big_caption("ТЕНЬ: поток T1, эпоха 5, запись — (T1, 5, W)")
+    scene.play(FadeOut(cap), Write(cap2))
+    scene.wait(1.5)
+    cap3 = big_caption("T2 лезет к counter → сначала СМОТРИТ в тень")
+    scene.play(FadeOut(cap2), Write(cap3))
+    scene.wait(1.5)
+    cap4 = big_caption("ПРИЁМ 2: у каждой ячейки есть ТЕНЬ — карточка «кто трогал последним»")
+    scene.play(FadeOut(cap3), Write(cap4))
+    scene.wait(1.8)
+    fade_all(scene)
+
+    # ПРИЁМ 3: векторные часы — видел/не видел
+    left = report_panel(
+        ["запись T1:", "эпоха 5"], font_size=24,
+    ).move_to([-3.6, 0.5, 0])
+    right = report_panel(
+        ["часы T2:", "T1 = 0 — ничего не видел"], font_size=24,
+    ).move_to([3.6, 0.5, 0])
+    verdict = Text(
+        "5 > 0  →  T2 НЕ ВИДЕЛ запись T1", font_size=30, color=RACE_RED,
+    ).next_to(VGroup(left, right), DOWN, buff=0.6)
+    cap = big_caption("доступы не упорядочены (нет happens-before) → ГОНКА")
+    scene.play(FadeIn(left), FadeIn(right), Write(cap))
+    scene.play(Write(verdict))
+    scene.wait(2.0)
+    cap2 = big_caption("ПРИЁМ 3: часы каждого потока помнят, чьи записи он ВИДЕЛ")
+    scene.play(FadeOut(cap), Write(cap2))
+    note = Text(
+        "числа условные — механика настоящая",
+        font_size=16, color=GREY_A, slant=ITALIC,
+    ).to_edge(UP, buff=0.3)
+    scene.play(FadeIn(note))
+    scene.wait(1.5)
+    fade_all(scene)
 
 
 def play_race_movie(scene: Scene, run: ExampleRun) -> None:
@@ -125,6 +230,9 @@ def play_race_movie(scene: Scene, run: ExampleRun) -> None:
     scene.play(Write(cap5))
     scene.wait(1.5)
     fade_all(scene)
+
+    # 4b. Как TSan это поймал: три приёма
+    _how_caught(scene)
 
     # 5. Вывод программы
     out = counter_line(run)
