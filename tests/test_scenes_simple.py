@@ -92,7 +92,7 @@ def test_race_movie_how_caught():
         "5>0",
         "happens-beforeнет",
         "WARNING:ThreadSanitizer:datarace",
-        "counter=",
+        "вместо200000",
         "TSanПОЙМАЛ",
     ]:
         assert needle in joined, f"в ролике нет строки: {needle!r}"

@@ -22,7 +22,7 @@ from manim import (
     YELLOW,
 )
 
-from ..entities import code_panel, memory_cell, report_panel, thread_lane
+from ..entities import code_panel, memory_cell, report_panel
 from ..layout import short_loc
 from ..runner import ExampleRun, RACE_DEMO
 from ..theme import RACE_RED
