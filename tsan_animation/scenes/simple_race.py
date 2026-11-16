@@ -1,4 +1,4 @@
-"""Ролик 1: как ThreadSanitizer ловит гонки — по официальной документации."""
+"""Ролик 1: как TSan ловит гонку данных — пример, 4 шага логики, настоящий WARNING."""
 from __future__ import annotations
 
 from manim import (

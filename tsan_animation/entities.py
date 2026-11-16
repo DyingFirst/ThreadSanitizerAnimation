@@ -89,8 +89,10 @@ def _c_t2c(line: str, highlight: str, hl_color, comment_color,
         return t2c
     matches = [m.group(0) for m in _C_RE.finditer(line)]
     for s in matches:
-        # «0» внутри «100000» и т.п.: перекрывающиеся t2c-подстроки
-        # ломают manim даже при совпадающих цветах — пропускаем вложенные.
+        if highlight and s == highlight:
+            continue  # highlight имеет приоритет над C-раскраской
+        # строковый ключ t2c красит все вхождения: «0» конфликтует с «100000», оставляем белый
+        # (перекрывающиеся t2c-подстроки ломают manim — пропускаем вложенные).
         if any(s != other and s in other for other in matches):
             continue
         if s.startswith("//"):
