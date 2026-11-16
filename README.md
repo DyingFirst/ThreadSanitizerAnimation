@@ -23,7 +23,7 @@ python3.14 -m venv .venv
 ```
 
 Скрипт сам соберёт оба примера с `-fsanitize=thread` и отрендерит ДВА
-ролика (720p; race ≈ 80 с, safe ≈ 55 с):
+ролика (720p; race ≈ 90 с, safe ≈ 55 с):
 
 - **`race_demo.mp4`** — «Как ThreadSanitizer ловит гонки данных»: настоящий
   код `examples/race_demo.c`, пояснение «что такое T1/T2» (потоки: T — от
