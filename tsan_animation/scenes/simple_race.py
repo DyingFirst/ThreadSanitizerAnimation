@@ -120,7 +120,7 @@ def _intro_example(scene: Scene) -> None:
 
 def _step_instrumentation(scene: Scene) -> None:
     step = Text(
-        "ШАГ 1: Инструментация — что clang вставил в код", font_size=30,
+        "ШАГ 1: Что clang вставил в код", font_size=30,
     ).to_edge(UP, buff=0.4)
     before = code_panel(
         ["counter++;"], font_size=24,
@@ -144,13 +144,13 @@ def _step_instrumentation(scene: Scene) -> None:
     chip = VGroup(
         chip_bg, Text("clang -fsanitize=thread", font_size=16).move_to(chip_bg),
     ).next_to(arrow, UP, buff=0.15)
-    cap = big_caption("дока: каждый доступ просто обрамляется вызовом вида __tsan_read4(addr)")
+    cap = big_caption("перед каждым чтением и записью clang вставил вызов-проверку")
     scene.play(
         Write(step), FadeIn(before), FadeIn(after, shift=RIGHT * 0.3),
         FadeIn(arrow), FadeIn(chip), Write(cap),
     )
     scene.wait(1.8)
-    cap2 = big_caption("func_entry/exit — чтобы знать стек; __tsan_init — до main")
+    cap2 = big_caption("метки входа/выхода — чтобы показать, из какой строки кода")
     scene.play(FadeOut(cap), Write(cap2))
     scene.wait(2.0)
     fade_all(scene)
@@ -158,24 +158,24 @@ def _step_instrumentation(scene: Scene) -> None:
 
 def _step_shadow_word(scene: Scene) -> None:
     step = Text(
-        "ШАГ 2: Shadow Word — тень каждой ячейки", font_size=30,
+        "ШАГ 2: Тень каждой ячейки — дневник «кто трогал последним»", font_size=30,
     ).to_edge(UP, buff=0.4)
     fields = report_panel(
         [
-            "Shadow Word (64 бита):  TID | часы | IsWrite | size | offset",
-            "каждые 8 байт памяти → N shadow-слов, адрес тени — прямой маппинг",
+            "Тень (64 бита):  номер потока | метка времени | читал или писал | размер | где именно",
+            "у каждых 8 байт памяти — своя тень; адрес тени вычисляется мгновенно",
         ],
         font_size=20,
     ).move_to([0, 1.5, 0])
     cell = memory_cell("counter", "int").move_to([-2.0, -0.8, 0])
     word = report_panel(
-        ["(T1, 5, W, 4, 0)"], font_size=24,
+        ["T1, метка 5, писал, 4 байта"], font_size=24,
     ).next_to(cell, RIGHT, buff=0.8)
     arrow = Arrow(
         cell.get_right() + RIGHT * 0.1, word.get_left() + LEFT * 0.1,
         stroke_width=5, buff=0.05,
     )
-    cap = big_caption("после write4 от T1: запись запомнена в ТЕНИ — кто, когда, чем")
+    cap = big_caption("T1 записал counter — тень запомнила: кто, когда, чем")
     scene.play(Write(step), FadeIn(fields))
     scene.play(
         FadeIn(cell), FadeIn(arrow), FadeIn(word, shift=RIGHT * 0.2), Write(cap),
@@ -186,27 +186,26 @@ def _step_shadow_word(scene: Scene) -> None:
 
 def _step_state_machine(scene: Scene) -> None:
     step = Text(
-        "ШАГ 3: State Machine — проверка на каждый доступ (упрощённо по документации)",
+        "ШАГ 3: Проверка при каждом касании памяти (упрощённо)",
         font_size=26,
     ).to_edge(UP, buff=0.4)
     code = CodeWalkthrough([
-        "new = {tid, clock, is_write, size, offset}",
-        "for old in shadow_state:",
-        "    if not old:            # пусто",
-        "        store(new); continue",
-        "    if same_region(old, new) and not same_thread:",
-        "        if not HappensBefore(old, new):",
-        "            ReportRace(old, new)   # ГОНКА",
+        "новый доступ: сейчас — T2, метка 6, читал",
+        "для каждой старой записи в тени:",
+        "    если место пустое → записать и запомнить",
+        "    если те же байты и другой поток:",
+        "        если новый НЕ ВИДЕЛ старый:",
+        "            ГОНКА — нашёл!",
     ])
     code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.4)
-    old_c = report_panel(["old = (T1, 5, W)"], font_size=24).move_to([3.6, 1.0, 0])
-    new_c = report_panel(["new = (T2, 6, R)"], font_size=24).move_to([3.6, -0.2, 0])
+    old_c = report_panel(["старое: T1, метка 5, писал"], font_size=24).move_to([3.6, 1.0, 0])
+    new_c = report_panel(["сейчас: T2, метка 6, читал"], font_size=24).move_to([3.6, -0.2, 0])
     verdict = Text(
-        "5 > 0  →  ReportRace!", font_size=26, color=RACE_RED,
+        "метка 5 > увидено 0 → ГОНКА!", font_size=26, color=RACE_RED,
     ).move_to([3.6, -1.6, 0])
-    cap = big_caption("часы T2 не видели запись T1 — happens-before нет")
+    cap = big_caption("T2 не видел запись T1 — касания одновременны")
     scene.play(Write(step), FadeIn(code.panel), FadeIn(old_c), FadeIn(new_c), Write(cap))
-    for i in (0, 1, 4, 5, 6):
+    for i in (0, 1, 3, 4, 5):
         scene.play(code.light(i))
     scene.wait(1.0)
     scene.play(Write(verdict))
@@ -216,14 +215,14 @@ def _step_state_machine(scene: Scene) -> None:
 
 def _step_event_trace(scene: Scene, run: ExampleRun) -> None:
     step = Text(
-        "ШАГ 4: Event Trace — откуда стеки в отчёте", font_size=30,
+        "ШАГ 4: Дневник событий — откуда в отчёте строки кода", font_size=30,
     ).to_edge(UP, buff=0.4)
     buf_note = Text(
-        "LogEvent пишет каждый доступ в кольцевой буфер",
+        "TSan записывает КАЖДОЕ касание памяти в дневник",
         font_size=22, color=GREY_A,
     ).next_to(step, DOWN, buff=0.25)
     panel = report_panel(report_lines(run), font_size=20).move_to([0, -0.6, 0])
-    cap = big_caption("настоящий WARNING из нашего прогона: стеки ОБОИХ доступов")
+    cap = big_caption("настоящий WARNING из нашего прогона: строки кода ОБОИХ касаний")
     scene.play(Write(step), FadeIn(buf_note))
     scene.play(FadeIn(panel, shift=UP * 0.3), Write(cap))
     scene.wait(2.5)
@@ -240,7 +239,7 @@ def play_race_movie(scene: Scene, run: ExampleRun) -> None:
     screen = result_screen(
         "TSan ПОЙМАЛ",
         [
-            "инструментация → тень → часы = WARNING",
+            "вставленные проверки → тень → «кто кого видел» = WARNING",
             f"{counter_line(run)}  вместо 200000",
             warning_line(run),
         ],

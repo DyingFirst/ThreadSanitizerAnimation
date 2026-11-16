@@ -1,4 +1,4 @@
-"""Ролик 2: тот же счётчик, но с мьютексом (examples/no_race_demo.c)."""
+"""Ролик 2: тот же счётчик, но с замком (examples/no_race_demo.c)."""
 from __future__ import annotations
 
 from manim import (
@@ -41,7 +41,7 @@ def counter_line(run: ExampleRun) -> str:
 def play_safe_movie(scene: Scene, run: ExampleRun) -> None:
     # 1. Титул
     title = Text(
-        "Пример 2: то же самое, но с мьютексом (замком)", font_size=34,
+        "Пример 2: то же самое, но с замком", font_size=34,
     ).to_edge(UP, buff=0.7)
     sub = Text(
         "код — настоящий, из examples/no_race_demo.c",

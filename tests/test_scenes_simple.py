@@ -78,21 +78,41 @@ def test_race_movie_how_caught():
         "ThreadSanitizerAlgorithm",
         "примернастоящий",
         "counter++—прочитать→+1→записать",
-        "ШАГ1",
-        "ШАГ2",
-        "ШАГ3",
-        "ШАГ4",
+        "ШАГ1:Чтоclangвставил",
+        "ШАГ2:Тенькаждойячейки—дневник",
+        "ШАГ3:Проверкаприкаждомкасании",
+        "ШАГ4:Дневниксобытий",
         "__tsan_func_entry(caller_pc);",
         "__tsan_read4(&counter);",
         "__tsan_write4(&counter);",
         "__tsan_func_exit();",
-        "(T1,5,W,4,0)",
-        "ReportRace",
-        "HappensBefore",
-        "5>0",
-        "happens-beforeнет",
+        "номерпотока|меткавремени|читалилиписал|размер|гдеименно",
+        "укаждых8байтпамяти—своятень",
+        "T1,метка5,писал,4байта",
+        "старое:T1,метка5,писал",
+        "сейчас:T2,метка6,читал",
+        "метка5>увидено0",
+        "НЕВИДЕЛстарый",
+        "T2невиделзаписьT1—касанияодновременны",
+        "КАЖДОЕкасаниепамятивдневник",
+        "строкикодаОБОИХкасаний",
         "WARNING:ThreadSanitizer:datarace",
         "вместо200000",
         "TSanПОЙМАЛ",
+        "вставленныепроверки→тень",
     ]:
         assert needle in joined, f"в ролике нет строки: {needle!r}"
+    for forbidden in [
+        "Shadow", "shadow", "StateMachine", "HappensBefore", "ReportRace",
+        "EventTrace", "инструментаци", "мьютекс", "IsWrite", "TID",
+        "маппинг", "кольцевой", "happens-before", "стек",
+    ]:
+        assert forbidden not in joined, f"в ролике остался жаргон: {forbidden!r}"
+
+
+def test_safe_movie_plain_language():
+    scene = _TextSnap()
+    play_safe_movie(scene, _safe_run())
+    joined = "".join(scene.texts)
+    assert "сзамком" in joined
+    assert "мьютекс" not in joined
