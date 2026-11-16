@@ -43,9 +43,10 @@ class CodeWalkthrough:
     """Панель кода с построчной подсветкой (смена цвета строки).
     panel — VGroup(фон, строки)."""
 
-    def __init__(self, lines: list[str], font_size: int = 20) -> None:
+    def __init__(self, lines: list[str], font_size: int = 20,
+                 c_syntax: bool = True) -> None:
         self.lines = lines
-        self.panel = code_panel(lines, font_size=font_size)
+        self.panel = code_panel(lines, font_size=font_size, c_syntax=c_syntax)
 
     def line_center(self, i: int):
         return self.panel[1][i].get_center()

@@ -37,3 +37,21 @@ def test_code_panel_highlight_colors():
     assert colors[1][0] == ORANGE  # __tsan_ токен подсвечен
     assert GREY_A in colors[1][line1.index("//"):]  # комментарий серым
     assert colors[2][0] == ORANGE
+
+
+def test_code_panel_c_syntax_colors():
+    from manim import BLUE, GREEN, GREY_A, PURPLE, WHITE, YELLOW
+
+    panel = code_panel(
+        ["int x = 5;  // коммент", "#include <stdio.h>", 'f("s");'],
+    )
+    texts = panel[1]
+    colors0 = {ch.get_color() for ch in texts[0]}
+    assert BLUE in colors0  # int
+    assert YELLOW in colors0  # 5
+    assert GREY_A in colors0  # // коммент (в C-режиме — всегда серый)
+    assert PURPLE in {ch.get_color() for ch in texts[1]}  # #include
+    assert GREEN in {ch.get_color() for ch in texts[2]}  # "s"
+
+    plain = code_panel(["int x = 5;"], c_syntax=False)
+    assert all(ch.get_color() == WHITE for ch in plain[1][0])
