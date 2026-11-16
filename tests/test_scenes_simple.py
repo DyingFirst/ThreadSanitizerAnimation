@@ -5,6 +5,7 @@ from tsan_animation.parser import parse_report
 from tsan_animation.runner import ExampleRun
 from tsan_animation.scenes.simple_race import (
     counter_line,
+    created_by_lines,
     play_race_movie,
     warning_line,
 )
@@ -15,9 +16,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def _race_run():
+    log = (FIXTURES / "golden_apple_clang.log").read_text()
     return ExampleRun(
-        stdout="counter=173521\n", stderr="",
-        races=parse_report((FIXTURES / "golden_apple_clang.log").read_text()),
+        stdout="counter=173521\n", stderr=log, races=parse_report(log),
     )
 
 
@@ -30,6 +31,14 @@ def test_counter_and_warning_lines():
     assert counter_line(ExampleRun(stdout="", stderr="", races=[])) == "counter=?"
     assert warning_line(_race_run()).startswith("WARNING: ThreadSanitizer: data race")
     assert safe_counter_line(ExampleRun(stdout="", stderr="", races=[])) == "counter=200000"
+
+
+def test_created_by_lines():
+    assert created_by_lines(_race_run()) == [
+        "Thread T1 created by main thread at: race_demo.c:13",
+        "Thread T2 created by main thread at: race_demo.c:14",
+    ]
+    assert created_by_lines(ExampleRun(stdout="", stderr="", races=[])) == []
 
 
 def test_race_scene_renders(render_scene):
@@ -78,18 +87,23 @@ def test_race_movie_how_caught():
         "ThreadSanitizerAlgorithm",
         "примернастоящий",
         "встроеннаявкомпиляторпроверка",
-        "worker—по-английски«работник»",
         "прочитать→+1→записать",
-        "кодзаводитДВОИХработников:t1иt2",
-        "pthread_create—«запусти!»",
-        "T1иT2работаютОДНОВРЕМЕННО",
-        "T1иT2—дваработника",
-        "работаютОДНОВРЕМЕННОипорознь",
-        "другдруганевидятинеждут",
+        "T1иT2—чтоэто?",
+        "T—отсловаThread",
+        "поток—частьпрограммы",
+        "работаетотдельноиодновременно",
+        "createanewthread",
+        "первый—T1,второй—T2",
+        "считатьодновременно:такбыстрее",
+        "создатьновыйпоток",
+        "двапотокаодновременновыполняютworker",
+        "независимоинедоговариваясь",
+        "100000+100000=200000",
+        "потокимешаютдругдругу",
         "этогонкаданных",
         "обалезуткcounterбезочереди",
-        "работник№1",
-        "работник№2",
+        "поток№1",
+        "поток№2",
         "компилятор(переводиткодвпрограмму)",
         "(предупреждение)",
         "ШАГ1:Чтоclangвставил",
@@ -101,19 +115,22 @@ def test_race_movie_how_caught():
         "__tsan_write4(&counter);",
         "__tsan_func_exit();",
         "уКАЖДОЙячейкипамяти—своязаписка",
-        "КТОтрогалпоследнимиЧТОделал",
+        "какойпотоктрогал",
         "последнимтрогал:T1—писал",
-        "T1тронулcounter—запискатутжеобновилась",
+        "потокT1тронулcounter—запискатутжеобновилась",
         "глянутьвзаписку",
-        "ДРУГОЙработник",
+        "ДРУГОЙпоток",
         "T2НЕВИДЕЛработуT1→ГОНКА!",
         "взаписке:трогалT1—писал",
         "сейчас:T2—читает",
         "трогалиодновременно",
         "КАЖДОЕкасаниепамятивдневник",
-        "threadT1иthreadT2—тесамыеработники",
+        "тесамыепотоки",
         "строкиихкода",
         "WARNING:ThreadSanitizer:datarace",
+        "ThreadT1createdbymainthreadat:race_demo.c:13",
+        "ThreadT2createdbymainthreadat:race_demo.c:14",
+        "mainсоздалобапотока",
         "вместо200000",
         "TSanПОЙМАЛ",
         "вставленныепроверки→записка",
@@ -124,7 +141,7 @@ def test_race_movie_how_caught():
         "Shadow", "shadow", "StateMachine", "HappensBefore", "ReportRace",
         "EventTrace", "инструментаци", "мьютекс", "IsWrite", "TID",
         "маппинг", "кольцевой", "happens-before", "стек",
-        "stderr", "дока", "тень", "копия", "Тень", "Копии",
+        "stderr", "дока", "тень", "копия", "Тень", "Копии", "работник",
     ]:
         assert forbidden not in joined, f"в ролике остался жаргон: {forbidden!r}"
 
@@ -137,6 +154,7 @@ def test_safe_movie_plain_language():
     assert "мьютекс" not in joined
     assert "предупрежденийнет—ниодного" in joined
     assert "stderr" not in joined
-    assert "работник№1" in joined
+    assert "поток№1" in joined
+    assert "работник" not in joined
     assert "тень" not in joined
     assert "копия" not in joined

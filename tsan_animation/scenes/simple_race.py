@@ -1,6 +1,8 @@
 """Ролик 1: как TSan ловит гонку данных — пример, 4 шага логики, настоящий WARNING."""
 from __future__ import annotations
 
+import re
+
 from manim import (
     Arrow,
     BLUE,
@@ -70,6 +72,23 @@ def report_lines(run: ExampleRun) -> list[str]:
     ]
 
 
+_CREATED_BY_RE = re.compile(
+    r"Thread (T\d+) \([^)]*\) created by main thread at:\n"
+    r"\s*#0 pthread_create[^\n]*\n"
+    r"\s*#1 main (\S+)"
+)
+
+
+def created_by_lines(run: ExampleRun) -> list[str]:
+    """Настоящий фрагмент отчёта «Thread T… created by main thread at:»
+    (порядок создания: T1, T2); пусто, если stderr без блока."""
+    found = _CREATED_BY_RE.findall(run.stderr)
+    return [
+        f"Thread {tid} created by main thread at: {loc}"
+        for tid, loc in sorted(found)
+    ]
+
+
 def _title(scene: Scene) -> None:
     head = Text(
         "Как ThreadSanitizer ловит гонки данных", font_size=36,
@@ -90,26 +109,48 @@ def _title(scene: Scene) -> None:
     fade_all(scene)
 
 
+def _what_is_threads(scene: Scene) -> None:
+    screen = result_screen(
+        "T1 и T2 — что это?",
+        [
+            "T — от слова Thread, «поток»",
+            "поток — часть программы, которая работает отдельно "
+            "и одновременно с остальными",
+            "pthread_create — создать новый поток (документация: "
+            "create a new thread)",
+            "main создаёт два: первый — T1, второй — T2",
+        ],
+        BLUE,
+    )
+    scene.play(Write(screen[0]), *[FadeIn(t) for t in screen[1]])
+    scene.wait(3.2)
+    fade_all(scene)
+
+
 def _intro_example(scene: Scene) -> None:
     worker = CodeWalkthrough(source_lines(RACE_DEMO, "void *worker"))
     worker.panel.to_edge(LEFT, buff=0.6).shift(UP * 0.3)
     cap = big_caption(
-        "worker — по-английски «работник»: "
-        "он прибавляет 1 к counter (прочитать → +1 → записать)",
+        "worker — функция: 100000 раз прибавить 1 к counter "
+        "(прочитать → +1 → записать)",
     )
     scene.play(FadeIn(worker.panel), Write(cap))
     scene.play(worker.light(worker.find("counter++"), color=ORANGE))
     scene.wait(1.2)
     fade_all(scene)
 
+    _what_is_threads(scene)
+
     main_code = CodeWalkthrough(source_lines(RACE_DEMO, "int main"))
     main_code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.3)
-    cap = big_caption("код заводит ДВОИХ работников: t1 и t2")
+    cap = big_caption(
+        "main заводит ДВА потока (t1 и t2) — считать одновременно: так быстрее",
+    )
     scene.play(FadeIn(main_code.panel), Write(cap))
     scene.play(main_code.light(main_code.find("pthread_t")))
-    scene.wait(1.2)
+    scene.wait(1.4)
     cap2 = big_caption(
-        "pthread_create — «запусти!». T1 и T2 работают ОДНОВРЕМЕННО",
+        "pthread_create — «создать новый поток» и запустить в нём worker",
     )
     scene.play(FadeOut(cap), Write(cap2))
     for i in main_code.find_all("pthread_create"):
@@ -119,13 +160,13 @@ def _intro_example(scene: Scene) -> None:
 
     sim = ExecSim()
     cap = big_caption(
-        "T1 и T2 — два работника. Оба делают одну работу: +1 к counter",
+        "два потока одновременно выполняют worker — независимо и не договариваясь",
     )
     scene.play(FadeIn(sim.lanes), FadeIn(sim.cell), FadeIn(sim.value), Write(cap))
     scene.wait(1.6)
     cap2 = big_caption(
-        "работают ОДНОВРЕМЕННО и порознь: друг друга не видят и не ждут "
-        "— это гонка данных",
+        "задумано: 100000 + 100000 = 200000 — но потоки мешают друг другу: "
+        "это гонка данных",
     )
     scene.play(FadeOut(cap), Write(cap2))
     scene.wait(1.8)
@@ -190,7 +231,7 @@ def _step_note(scene: Scene) -> None:
     fields = report_panel(
         [
             "у КАЖДОЙ ячейки памяти — своя записка; TSan ведёт их сам",
-            "в записке главное: КТО трогал последним и ЧТО делал",
+            "в записке главное: какой поток трогал и что делал — читал или писал",
         ],
         font_size=20,
     ).move_to([0, 1.5, 0])
@@ -202,7 +243,7 @@ def _step_note(scene: Scene) -> None:
         cell.get_right() + RIGHT * 0.1, word.get_left() + LEFT * 0.1,
         stroke_width=5, buff=0.05,
     )
-    cap = big_caption("T1 тронул counter — записка тут же обновилась")
+    cap = big_caption("поток T1 тронул counter — записка тут же обновилась")
     scene.play(Write(step), FadeIn(fields))
     scene.play(
         FadeIn(cell), FadeIn(arrow), FadeIn(word, shift=RIGHT * 0.2), Write(cap),
@@ -220,7 +261,7 @@ def _step_check(scene: Scene) -> None:
         "новое касание: сейчас T2 читает counter",
         "глянуть в записку counter:",
         "    пусто? → написать «T2 трогал»",
-        "    написано «трогал T1» — это ДРУГОЙ работник:",
+        "    написано «трогал T1» — это ДРУГОЙ поток:",
         "        T2 НЕ ВИДЕЛ работу T1 → ГОНКА!",
     ], c_syntax=False)
     code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.4)
@@ -259,11 +300,21 @@ def _step_event_trace(scene: Scene, run: ExampleRun) -> None:
     scene.play(FadeIn(panel, shift=UP * 0.3), Write(cap))
     scene.wait(1.8)
     cap2 = big_caption(
-        "thread T1 и thread T2 — те самые работники; "
+        "thread T1 и thread T2 — те самые потоки; "
         "цифры в скобках — строки их кода",
     )
     scene.play(FadeOut(cap), Write(cap2))
     scene.wait(2.2)
+    created = created_by_lines(run)
+    if created:
+        panel2 = report_panel(created, font_size=20).move_to([0, -0.6, 0])
+        cap3 = big_caption(
+            "TSan сам пишет, откуда T1 и T2: main создал оба потока "
+            "(строки 13 и 14)",
+        )
+        scene.play(FadeOut(cap2), Write(cap3))
+        scene.play(FadeOut(panel), FadeIn(panel2, shift=UP * 0.3))
+        scene.wait(2.4)
     fade_all(scene)
 
 
