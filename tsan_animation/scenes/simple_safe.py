@@ -120,7 +120,7 @@ def play_safe_movie(scene: Scene, run: ExampleRun) -> None:
     # 5. ИТОГ
     screen = result_screen(
         "ИТОГ: ЧИСТО. TSan молчит",
-        [out, "stderr пуст — ни одной строки предупреждения"],
+        [out, "предупреждений нет — ни одного"],
         GREEN_E,
     )
     scene.play(Write(screen[0]), *[FadeIn(t) for t in screen[1]])

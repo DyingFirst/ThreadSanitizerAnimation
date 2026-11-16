@@ -75,7 +75,8 @@ def _title(scene: Scene) -> None:
         "Как ThreadSanitizer ловит гонки данных", font_size=36,
     ).to_edge(UP, buff=1.2)
     sub = Text(
-        "по официальной документации:", font_size=20, color=GREY_A,
+        "ThreadSanitizer (TSan) — встроенная в компилятор проверка",
+        font_size=20, color=GREY_A,
     ).next_to(head, DOWN, buff=0.35)
     link = Text(
         "github.com/google/sanitizers/wiki/ThreadSanitizerAlgorithm",
@@ -100,7 +101,10 @@ def _intro_example(scene: Scene) -> None:
 
     main_code = CodeWalkthrough(source_lines(RACE_DEMO, "int main"))
     main_code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.3)
-    cap = big_caption("main запускает worker ДВА раза — одновременно")
+    cap = big_caption(
+        "pthread_create — «запусти новую копию worker». "
+        "Копии — T1 и T2 — работают ОДНОВРЕМЕННО",
+    )
     scene.play(FadeIn(main_code.panel), Write(cap))
     for i in main_code.find_all("pthread_create"):
         scene.play(main_code.light(i))
@@ -108,8 +112,21 @@ def _intro_example(scene: Scene) -> None:
     fade_all(scene)
 
     sim = ExecSim()
-    cap = big_caption("оба лезут к counter без очереди — если это гонка, TSan обязан её поймать. Как?")
+    cap = big_caption(
+        "двое одновременно меняют одно и то же место — это и есть гонка данных",
+    )
     scene.play(FadeIn(sim.lanes), FadeIn(sim.cell), FadeIn(sim.value), Write(cap))
+    scene.wait(1.6)
+    cap2 = big_caption(
+        "T1 и T2 — две одновременно работающие копии одной функции",
+    )
+    scene.play(FadeOut(cap), Write(cap2))
+    scene.wait(1.6)
+    cap3 = big_caption(
+        "оба лезут к counter без очереди — если это гонка, "
+        "TSan обязан её поймать. Как?",
+    )
+    scene.play(FadeOut(cap2), Write(cap3))
     scene.play(
         FadeIn(sim.arrow("T1")), FadeIn(sim.arrow("T2")),
         Indicate(sim.cell, color=YELLOW),
@@ -150,7 +167,10 @@ def _step_instrumentation(scene: Scene) -> None:
         FadeIn(arrow), FadeIn(chip), Write(cap),
     )
     scene.wait(1.8)
-    cap2 = big_caption("метки входа/выхода — чтобы показать, из какой строки кода")
+    cap2 = big_caption(
+        "clang — компилятор (переводит код в программу); "
+        "метки входа/выхода показывают, из какой строки кода",
+    )
     scene.play(FadeOut(cap), Write(cap2))
     scene.wait(2.0)
     fade_all(scene)
@@ -196,7 +216,7 @@ def _step_state_machine(scene: Scene) -> None:
         "    если те же байты и другой поток:",
         "        если новый НЕ ВИДЕЛ старый:",
         "            ГОНКА — нашёл!",
-    ])
+    ], c_syntax=False)
     code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.4)
     old_c = report_panel(["старое: T1, метка 5, писал"], font_size=24).move_to([3.6, 1.0, 0])
     new_c = report_panel(["сейчас: T2, метка 6, читал"], font_size=24).move_to([3.6, -0.2, 0])
@@ -222,7 +242,10 @@ def _step_event_trace(scene: Scene, run: ExampleRun) -> None:
         font_size=22, color=GREY_A,
     ).next_to(step, DOWN, buff=0.25)
     panel = report_panel(report_lines(run), font_size=20).move_to([0, -0.6, 0])
-    cap = big_caption("настоящий WARNING из нашего прогона: строки кода ОБОИХ касаний")
+    cap = big_caption(
+        "настоящий WARNING (предупреждение) из нашего прогона: "
+        "строки кода ОБОИХ касаний",
+    )
     scene.play(Write(step), FadeIn(buf_note))
     scene.play(FadeIn(panel, shift=UP * 0.3), Write(cap))
     scene.wait(2.5)

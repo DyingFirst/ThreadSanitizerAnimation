@@ -77,6 +77,15 @@ def test_race_movie_how_caught():
         "КакThreadSanitizerловит",
         "ThreadSanitizerAlgorithm",
         "примернастоящий",
+        "встроеннаявкомпиляторпроверка",
+        "запустиновуюкопиюworker",
+        "Копии—T1иT2—работаютОДНОВРЕМЕННО",
+        "этоиестьгонкаданных",
+        "T1иT2—двеодновременноработающиекопии",
+        "компилятор(переводиткодвпрограмму)",
+        "(предупреждение)",
+        "копияworker№1",
+        "копияworker№2",
         "counter++—прочитать→+1→записать",
         "ШАГ1:Чтоclangвставил",
         "ШАГ2:Тенькаждойячейки—дневник",
@@ -108,6 +117,7 @@ def test_race_movie_how_caught():
         "Shadow", "shadow", "StateMachine", "HappensBefore", "ReportRace",
         "EventTrace", "инструментаци", "мьютекс", "IsWrite", "TID",
         "маппинг", "кольцевой", "happens-before", "стек",
+        "stderr", "дока",
     ]:
         assert forbidden not in joined, f"в ролике остался жаргон: {forbidden!r}"
 
@@ -118,3 +128,5 @@ def test_safe_movie_plain_language():
     joined = "".join(scene.texts)
     assert "сзамком" in joined
     assert "мьютекс" not in joined
+    assert "предупрежденийнет—ниодного" in joined
+    assert "stderr" not in joined
