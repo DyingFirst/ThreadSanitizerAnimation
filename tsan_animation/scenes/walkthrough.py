@@ -70,8 +70,8 @@ class ExecSim:
     """Симуляция: дорожки T1/T2, ячейка counter со значением, замок."""
 
     def __init__(self, with_lock: bool = False) -> None:
-        self.t1 = thread_lane("T1", "копия worker №1")
-        self.t2 = thread_lane("T2", "копия worker №2")
+        self.t1 = thread_lane("T1", "работник №1")
+        self.t2 = thread_lane("T2", "работник №2")
         self.lanes = VGroup(self.t1, self.t2).arrange(DOWN, buff=1.7)
         self.lanes.to_edge(LEFT, buff=0.7).shift(DOWN * 0.6)
         self.cell = memory_cell("counter", "int").move_to([1.8, 0.6, 0])

@@ -93,7 +93,10 @@ def _title(scene: Scene) -> None:
 def _intro_example(scene: Scene) -> None:
     worker = CodeWalkthrough(source_lines(RACE_DEMO, "void *worker"))
     worker.panel.to_edge(LEFT, buff=0.6).shift(UP * 0.3)
-    cap = big_caption("counter++ — прочитать → +1 → записать")
+    cap = big_caption(
+        "worker — по-английски «работник»: "
+        "он прибавляет 1 к counter (прочитать → +1 → записать)",
+    )
     scene.play(FadeIn(worker.panel), Write(cap))
     scene.play(worker.light(worker.find("counter++"), color=ORANGE))
     scene.wait(1.2)
@@ -101,27 +104,31 @@ def _intro_example(scene: Scene) -> None:
 
     main_code = CodeWalkthrough(source_lines(RACE_DEMO, "int main"))
     main_code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.3)
-    cap = big_caption(
-        "pthread_create — «запусти новую копию worker». "
-        "Копии — T1 и T2 — работают ОДНОВРЕМЕННО",
-    )
+    cap = big_caption("код заводит ДВОИХ работников: t1 и t2")
     scene.play(FadeIn(main_code.panel), Write(cap))
+    scene.play(main_code.light(main_code.find("pthread_t")))
+    scene.wait(1.2)
+    cap2 = big_caption(
+        "pthread_create — «запусти!». T1 и T2 работают ОДНОВРЕМЕННО",
+    )
+    scene.play(FadeOut(cap), Write(cap2))
     for i in main_code.find_all("pthread_create"):
         scene.play(main_code.light(i))
-    scene.wait(1.2)
+    scene.wait(1.6)
     fade_all(scene)
 
     sim = ExecSim()
     cap = big_caption(
-        "двое одновременно меняют одно и то же место — это и есть гонка данных",
+        "T1 и T2 — два работника. Оба делают одну работу: +1 к counter",
     )
     scene.play(FadeIn(sim.lanes), FadeIn(sim.cell), FadeIn(sim.value), Write(cap))
     scene.wait(1.6)
     cap2 = big_caption(
-        "T1 и T2 — две одновременно работающие копии одной функции",
+        "работают ОДНОВРЕМЕННО и порознь: друг друга не видят и не ждут "
+        "— это гонка данных",
     )
     scene.play(FadeOut(cap), Write(cap2))
-    scene.wait(1.6)
+    scene.wait(1.8)
     cap3 = big_caption(
         "оба лезут к counter без очереди — если это гонка, "
         "TSan обязан её поймать. Как?",
@@ -176,26 +183,26 @@ def _step_instrumentation(scene: Scene) -> None:
     fade_all(scene)
 
 
-def _step_shadow_word(scene: Scene) -> None:
+def _step_note(scene: Scene) -> None:
     step = Text(
-        "ШАГ 2: Тень каждой ячейки — дневник «кто трогал последним»", font_size=30,
+        "ШАГ 2: У каждой ячейки — записка «кто трогал последним»", font_size=30,
     ).to_edge(UP, buff=0.4)
     fields = report_panel(
         [
-            "Тень (64 бита):  номер потока | метка времени | читал или писал | размер | где именно",
-            "у каждых 8 байт памяти — своя тень; адрес тени вычисляется мгновенно",
+            "у КАЖДОЙ ячейки памяти — своя записка; TSan ведёт их сам",
+            "в записке главное: КТО трогал последним и ЧТО делал",
         ],
         font_size=20,
     ).move_to([0, 1.5, 0])
     cell = memory_cell("counter", "int").move_to([-2.0, -0.8, 0])
     word = report_panel(
-        ["T1, метка 5, писал, 4 байта"], font_size=24,
+        ["последним трогал: T1 — писал"], font_size=24,
     ).next_to(cell, RIGHT, buff=0.8)
     arrow = Arrow(
         cell.get_right() + RIGHT * 0.1, word.get_left() + LEFT * 0.1,
         stroke_width=5, buff=0.05,
     )
-    cap = big_caption("T1 записал counter — тень запомнила: кто, когда, чем")
+    cap = big_caption("T1 тронул counter — записка тут же обновилась")
     scene.play(Write(step), FadeIn(fields))
     scene.play(
         FadeIn(cell), FadeIn(arrow), FadeIn(word, shift=RIGHT * 0.2), Write(cap),
@@ -204,28 +211,31 @@ def _step_shadow_word(scene: Scene) -> None:
     fade_all(scene)
 
 
-def _step_state_machine(scene: Scene) -> None:
+def _step_check(scene: Scene) -> None:
     step = Text(
         "ШАГ 3: Проверка при каждом касании памяти (упрощённо)",
         font_size=26,
     ).to_edge(UP, buff=0.4)
     code = CodeWalkthrough([
-        "новое касание: сейчас — T2, метка 6, читал",
-        "для каждой старой записи в тени:",
-        "    если место пустое → записать и запомнить",
-        "    если те же байты и другой поток:",
-        "        если новый НЕ ВИДЕЛ старый:",
-        "            ГОНКА — нашёл!",
+        "новое касание: сейчас T2 читает counter",
+        "глянуть в записку counter:",
+        "    пусто? → написать «T2 трогал»",
+        "    написано «трогал T1» — это ДРУГОЙ работник:",
+        "        T2 НЕ ВИДЕЛ работу T1 → ГОНКА!",
     ], c_syntax=False)
     code.panel.to_edge(LEFT, buff=0.6).shift(DOWN * 0.4)
-    old_c = report_panel(["старое: T1, метка 5, писал"], font_size=24).move_to([3.6, 1.0, 0])
-    new_c = report_panel(["сейчас: T2, метка 6, читал"], font_size=24).move_to([3.6, -0.2, 0])
+    old_c = report_panel(
+        ["в записке: трогал T1 — писал"], font_size=24,
+    ).move_to([3.6, 1.0, 0])
+    new_c = report_panel(
+        ["сейчас: T2 — читает"], font_size=24,
+    ).move_to([3.6, -0.2, 0])
     verdict = Text(
-        "метка 5 > увидено 0 → ГОНКА!", font_size=26, color=RACE_RED,
+        "T2 НЕ ВИДЕЛ работу T1 → ГОНКА!", font_size=26, color=RACE_RED,
     ).move_to([3.6, -1.6, 0])
-    cap = big_caption("T2 не видел запись T1 — касания одновременны")
+    cap = big_caption("T2 не видел работу T1 — трогали одновременно")
     scene.play(Write(step), FadeIn(code.panel), FadeIn(old_c), FadeIn(new_c), Write(cap))
-    for i in (0, 1, 3, 4, 5):
+    for i in range(5):
         scene.play(code.light(i))
     scene.wait(1.0)
     scene.play(Write(verdict))
@@ -243,12 +253,17 @@ def _step_event_trace(scene: Scene, run: ExampleRun) -> None:
     ).next_to(step, DOWN, buff=0.25)
     panel = report_panel(report_lines(run), font_size=20).move_to([0, -0.6, 0])
     cap = big_caption(
-        "настоящий WARNING (предупреждение) из нашего прогона: "
-        "строки кода ОБОИХ касаний",
+        "настоящий WARNING (предупреждение) из нашего прогона",
     )
     scene.play(Write(step), FadeIn(buf_note))
     scene.play(FadeIn(panel, shift=UP * 0.3), Write(cap))
-    scene.wait(2.5)
+    scene.wait(1.8)
+    cap2 = big_caption(
+        "thread T1 и thread T2 — те самые работники; "
+        "цифры в скобках — строки их кода",
+    )
+    scene.play(FadeOut(cap), Write(cap2))
+    scene.wait(2.2)
     fade_all(scene)
 
 
@@ -256,13 +271,13 @@ def play_race_movie(scene: Scene, run: ExampleRun) -> None:
     _title(scene)
     _intro_example(scene)
     _step_instrumentation(scene)
-    _step_shadow_word(scene)
-    _step_state_machine(scene)
+    _step_note(scene)
+    _step_check(scene)
     _step_event_trace(scene, run)
     screen = result_screen(
         "TSan ПОЙМАЛ",
         [
-            "вставленные проверки → тень → «кто кого видел» = WARNING",
+            "вставленные проверки → записка «кто трогал» → «кто кого не видел» = WARNING",
             f"{counter_line(run)}  вместо 200000",
             warning_line(run),
         ],
