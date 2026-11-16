@@ -124,7 +124,7 @@ def test_race_movie_how_caught():
         "Shadow", "shadow", "StateMachine", "HappensBefore", "ReportRace",
         "EventTrace", "инструментаци", "мьютекс", "IsWrite", "TID",
         "маппинг", "кольцевой", "happens-before", "стек",
-        "stderr", "дока", "тень", "копия",
+        "stderr", "дока", "тень", "копия", "Тень", "Копии",
     ]:
         assert forbidden not in joined, f"в ролике остался жаргон: {forbidden!r}"
 
