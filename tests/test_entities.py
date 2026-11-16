@@ -4,7 +4,6 @@ from tsan_animation.entities import (
     code_panel,
     memory_cell,
     report_panel,
-    shadow_entry,
     thread_lane,
 )
 from tsan_animation.theme import PALETTE, thread_color
@@ -20,13 +19,10 @@ def test_thread_color_mapping():
 def test_factories_build_visible_groups():
     lane = thread_lane("T1", "tid=123")
     cell = memory_cell("counter", "0x000104a88000")
-    sh = shadow_entry("T1", 5, "W")
-    empty = shadow_entry(None, None, None)
     panel = report_panel(["WARNING: ThreadSanitizer: data race", "  #0 worker a.c:5"])
     code = code_panel(["x = x + 1;", "__tsan_write8(&x);"], highlight="__tsan_write8")
-    for g in (lane, cell, sh, empty, panel, code):
+    for g in (lane, cell, panel, code):
         assert g.width > 0 and g.height > 0
-    assert empty.width > 0  # плейсхолдер «(—, —, —)» тоже видим
 
 
 def test_code_panel_highlight_colors():

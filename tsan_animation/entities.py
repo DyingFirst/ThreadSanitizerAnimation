@@ -50,17 +50,6 @@ def memory_cell(name: str, addr: str) -> VGroup:
     return VGroup(rect, inner)
 
 
-def shadow_entry(tid: str | None, epoch: int | None, rw: str | None) -> VGroup:
-    rect = RoundedRectangle(width=1.5, height=0.7, corner_radius=0.08)
-    rect.set_stroke(GREY_B, 1.5).set_fill(BLACK, 0.4)
-    txt = Text(
-        f"({tid or '—'}, {epoch if epoch is not None else '—'}, {rw or '—'})",
-        font_size=15,
-    )
-    txt.move_to(rect)
-    return VGroup(rect, txt)
-
-
 def report_panel(lines: list[str], font_size: int = 16) -> VGroup:
     texts = VGroup(
         *[Text(line, font_size=font_size) for line in lines],
