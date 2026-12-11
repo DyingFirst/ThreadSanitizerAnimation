@@ -7,6 +7,7 @@ from manim import (
     BLACK,
     AddTextLetterByLetter,
     AnimationGroup,
+    ArrowTriangleFilledTip,
     DOWN,
     FadeIn,
     FadeOut,
@@ -28,7 +29,8 @@ from manim import (
     VGroup,
     WHITE,
     YELLOW,
-    ArcBetweenPoints,
+    PI,
+    angle_of_vector,
 )
 
 from ..theme import thread_color
@@ -45,6 +47,11 @@ PANEL_FILL = "#101820"
 INS_COLOR = ORANGE
 ANCHOR = "|"
 LABEL_COL_W = 1.05
+EDGE_BUFF = 0.06
+EDGE_W = 2.5
+EDGE_TIP = 0.2
+EDGE_LABEL_FS = 13
+EDGE_LABEL_BUFF = 0.08
 
 
 def mono(text: str, font_size: int, color=WHITE, t2c: dict | None = None) -> Text:
@@ -126,7 +133,6 @@ class ClockStrip:
         self.label = mono(owner, font_size, color=self.color)
         self.label_block = VGroup(self.label)
         self.tag = None
-        self.tag_text = tag
         if tag:
             self.tag = mono(tag, 13, GREY_A)
             self.label_block.add(self.tag)
@@ -229,25 +235,14 @@ class ClockStrip:
     def set_digit_color_anims(self, color=WHITE) -> list:
         return [d.animate.set_color(color) for c, d in self.digits.items() if c != self.owner]
 
-    def hold_anims(self, who: str) -> list:
-        c = thread_color(who)
-        return [s.animate.set_fill(c, 0.35).set_stroke(c, 1.8) for s in self.slots]
+    def right_point(self, dy: float = 0.0) -> np.ndarray:
+        base = self.slots if len(self.slots) else self.label
+        return np.array([base.get_right()[0] + EDGE_BUFF, base.get_center()[1] + dy, 0.0])
 
-    def release_anims(self, color=GREY_B) -> list:
-        return [s.animate.set_fill(PANEL_FILL, 1.0).set_stroke(color, 1.2) for s in self.slots]
-
-    def right_point(self) -> np.ndarray:
-        base = self.slots if len(self.slots) else self.label_block
-        return np.array([base.get_right()[0] + 0.45, base.get_center()[1], 0.0])
-
-    def set_tag(self, scene, flying: Text, run_time: float = 0.6) -> None:
-        target = mono(self.tag_text, 13, GREY_A)
-        target.move_to(self.label, aligned_edge=LEFT).shift(
-            DOWN * (self.label.height / 2 + 0.05 + target.height / 2)
+    def left_point(self, dy: float = 0.0) -> np.ndarray:
+        return np.array(
+            [self.label.get_left()[0] - EDGE_BUFF, self.label.get_center()[1] + dy, 0.0]
         )
-        scene.play(Transform(flying, target), run_time=run_time)
-        self.tag = flying
-        self.label_block = VGroup(self.label, self.tag)
 
 
 class ShadowRow:
@@ -656,17 +651,39 @@ class ClockBand:
         return [*self.labels, self.header_label, *self.columns]
 
 
-def hb_edge(start, end, label: str = "hb", color=GREY_A, bulge: float = 1.9,
-            label_at: str = "start", label_dx: float = 0.25, arc_dx: float = 0.0,
-            label_above: bool = False) -> VGroup:
-    start = np.array(start, dtype=float) + RIGHT * arc_dx
-    end = np.array(end, dtype=float) + RIGHT * arc_dx
-    angle = bulge if end[1] > start[1] else -bulge
-    arc = ArcBetweenPoints(start, end, angle=angle, stroke_width=2.5, color=color)
-    arc.add_tip(tip_length=0.18, tip_width=0.18)
-    anchor = arc.get_start() if label_at == "start" else arc.get_end()
-    text = mono(label, 13, color).next_to(anchor, UP if label_above else DOWN, buff=0.12)
-    return VGroup(arc, text.shift(RIGHT * label_dx))
+def edge_label(edge) -> Text:
+    return edge[-1]
+
+
+def side_text(text: Text, x: float, y: float, side: str, buff: float = EDGE_LABEL_BUFF) -> Text:
+    dx = text.width / 2 + buff
+    return text.move_to([x + (dx if side == "right" else -dx), y, 0.0])
+
+
+def elbow_edge(start, channel_x: float, end, label: str = "hb", side: str = "right",
+               color=GREY_A) -> VGroup:
+    start = np.array(start, dtype=float)
+    end = np.array(end, dtype=float)
+    corner_a = np.array([channel_x, start[1], 0.0])
+    corner_b = np.array([channel_x, end[1], 0.0])
+    u = (end - corner_b) / float(np.linalg.norm(end - corner_b))
+    body = VGroup(
+        Line(start, corner_a, stroke_width=EDGE_W, color=color),
+        Line(corner_a, corner_b, stroke_width=EDGE_W, color=color),
+        Line(corner_b, end - u * EDGE_TIP * 0.8, stroke_width=EDGE_W, color=color),
+    )
+    tip = ArrowTriangleFilledTip(
+        length=EDGE_TIP, width=0.18, color=color, fill_opacity=1.0, stroke_width=0,
+    )
+    tip.rotate(angle_of_vector(u) - PI, about_point=ORIGIN)
+    tip.shift(end - tip.tip_point)
+    text = side_text(mono(label, EDGE_LABEL_FS, color), channel_x, (start[1] + end[1]) / 2, side)
+    return VGroup(*body, tip, text)
+
+
+def elbow_channel(edge) -> tuple[float, float]:
+    mid = edge[1]
+    return float(mid.get_start()[0]), float((mid.get_start()[1] + mid.get_end()[1]) / 2)
 
 
 def term_panel(lines, font_size: int = 13, colors: dict | None = None) -> VGroup:
