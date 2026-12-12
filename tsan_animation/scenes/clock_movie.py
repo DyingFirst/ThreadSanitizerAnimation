@@ -34,6 +34,7 @@ from .clock_widgets import (
     ClockModel,
     ClockStrip,
     Caption,
+    EventCounter,
     InstrumentedCode,
     ShadowRow,
     chip,
@@ -50,6 +51,7 @@ BAND_ANCHOR = (STRIP_X, -1.62)
 FORMULA_Y = -2.75
 CAPTION_ANCHOR = (0.5, -3.3)
 SHADOW_ANCHOR = (0.5, 2.5)
+COUNTER_ANCHOR = (5.05, 2.45)
 TITLE_FS = 30
 TICK_RT = 0.4
 MERGE_RT = 0.45
@@ -79,6 +81,7 @@ class Movie:
     caption: Caption
     band: ClockBand | None = None
     chip: VGroup | None = None
+    counter: EventCounter | None = None
 
 
 class Title:
@@ -165,6 +168,8 @@ def _strip_parts(mv: Movie) -> list:
 def _right_zone(mv: Movie) -> VGroup:
     parts = mv.shadow.memory_parts() + mv.shadow.shadow_parts()
     parts += _strip_parts(mv)
+    if mv.counter is not None:
+        parts += mv.counter.parts()
     if mv.band is not None:
         parts += mv.band.parts()
     return _V(*parts)
@@ -174,11 +179,13 @@ def _cap(mv: Movie, text: str, color=WHITE, t2c: dict | None = None) -> VGroup:
     return mv.caption.show(mv.scene, text, color, t2c)
 
 
-def _write_shadow(mv: Movie, who: str, epoch: int, is_write: bool = True) -> None:
-    scene, shadow = mv.scene, mv.shadow
+def _write_shadow(mv: Movie, who: str, is_write: bool = True) -> None:
+    scene, shadow, counter = mv.scene, mv.shadow, mv.counter
+    epoch = counter.bump(who)
     scene.play(*shadow.cell_anims(0, who, epoch, is_write),
                *shadow.cell_anims(1, who, epoch, is_write),
-               *shadow.flash_bytes_anims(0, 4, thread_color(who)), run_time=0.45)
+               *shadow.flash_bytes_anims(0, 4, thread_color(who)),
+               counter.flip_group(who, epoch), run_time=0.45)
     scene.play(*shadow.unflash_bytes_anims(), run_time=0.25)
 
 
@@ -218,41 +225,98 @@ def _shadow_on(mv: Movie, run_time: float = 0.8) -> None:
                   *[FadeIn(m) for m in mv.shadow.links], run_time=run_time)
 
 
+def _band_create(mv: Movie) -> ClockModel:
+    band = mv.band
+    band.model = ClockModel(OWNERS, OWNERS)
+    band.model.tick("main")
+    band.model.copy_clock("T1", "main")
+    band.model.copy_clock("T2", "main")
+    mv.scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE),
+                  run_time=0.5)
+    return band.model
+
+
+def _band_tick(mv: Movie, who: str) -> None:
+    band = mv.band
+    band.model.tick(who)
+    mv.scene.play(*band.record_anims({who: {who}}, f"{who} +1", thread_color(who)), run_time=0.5)
+
+
+def _band_join(mv: Movie, tid: str, run_time: float = 0.5) -> None:
+    band = mv.band
+    changes = band.model.merge_max("main", tid)
+    mv.scene.play(*band.record_anims({"main": set(changes)}, "join", ORANGE), run_time=run_time)
+
+
+def _band_summary(mv: Movie) -> None:
+    scene = mv.scene
+    mv.band = ClockBand(ClockModel(OWNERS, OWNERS), anchor=BAND_ANCHOR)
+    scene.play(*mv.band.create_anims(), run_time=0.5)
+    _cap(mv, "Рассмотрим ситуацию №2 с одной синхронизацией")
+    m2 = _band_create(mv)
+    _band_tick(mv, "T1")
+    _band_tick(mv, "T2")
+    _band_join(mv, "T1", run_time=0.6)
+    _cap(mv, f"join выглядит так, что main вбирает clock T1 и принимает значение {_vector(m2, 'main')}")
+    scene.play(Indicate(mv.band.cell_digit(mv.band.last(), "main", "T1"), color=YELLOW),
+               run_time=0.8)
+    _band_tick(mv, "T2")
+    _cap(mv, "T2 в свою очередь продолжает без синхронизации, тик T1 ему не виден")
+    scene.play(Indicate(mv.band.cell_digit(mv.band.last(), "T2", "T1"), color=RACE_RED),
+               run_time=0.8)
+
+    scene.play(*mv.band.reset_anims(), run_time=0.5)
+    _cap(mv, "Рассмотрим ситуацию №3 - несколько синхронизаций")
+    _band_create(mv)
+    _band_tick(mv, "T1")
+    _band_join(mv, "T1")
+    _band_tick(mv, "T2")
+    _band_join(mv, "T2")
+    _cap(mv, "main принимает значение clock обоих потоков")
+    k = mv.band.last()
+    scene.play(Indicate(mv.band.cell_digit(k, "main", "T1"), color=GREEN),
+               Indicate(mv.band.cell_digit(k, "main", "T2"), color=GREEN), run_time=0.8)
+    scene.wait(0.4)
+    _check(mv, code=mv.code.group(), title=mv.title.current,
+           caption=_V(*mv.caption.parts()), band=_V(*mv.band.parts()))
+    scene.play(*mv.band.hide_anims(), run_time=0.5)
+    mv.band = None
+
+
 def s1_instrumentation(mv: Movie) -> None:
     scene, code = mv.scene, mv.code
     mv.title.show(scene, "Инструментация")
-    _cap(mv, "программа на C: два потока одновременно увеличивают общий counter")
     code.type_in(scene)
     tool = chip("clang -fsanitize=thread").next_to(mv.title.current, RIGHT, buff=0.5)
     mv.chip = tool
-    _cap(mv, "clang -fsanitize=thread: компилятор вставляет вызовы TSan в программу")
+    _cap(mv, "Вставка вызовов TSan компилятором в программу")
     scene.play(FadeIn(tool, shift=RIGHT * 0.2), run_time=0.5)
 
     plan = [
         ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"],
-         "__tsan_func_entry: TSan узнаёт о входе потока в функцию"),
+         "__tsan_func_entry: Вход потока в функцию"),
         ("for (int i = 0;", ["        __tsan_read4(&counter);", "        __tsan_write4(&counter);"],
-         "__tsan_read4 / __tsan_write4: TSan узнаёт о чтении и записи 4 байт counter"),
-        ("return NULL;", ["    __tsan_func_exit();"], "__tsan_func_exit: выход из функции worker"),
-        ("int main(void) {", ["    __tsan_func_entry(caller_pc);"],
-         "в main — те же вставки: TSan узнаёт о входе в main"),
-        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"],
-         "перед printf — чтение counter: __tsan_read4"),
-        ("return 0;", ["    __tsan_func_exit();"], "__tsan_func_exit: выход из main"),
+         "__tsan_read4 - событие чтения counter, __tsan_write4 - событие записи counter"),
+        ("return NULL;", ["    __tsan_func_exit();"], "__tsan_func_exit - выход из функции"),
+        ("int main(void) {", ["    __tsan_func_entry(caller_pc);"], None),
+        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"], None),
+        ("return 0;", ["    __tsan_func_exit();"], None),
     ]
     for needle, lines, text in plan:
         i = code.find(needle)
         code.highlight(scene, i)
-        _cap(mv, text)
+        if text is None:
+            mv.caption.hide(scene)
+        else:
+            _cap(mv, text)
         code.insert_after(scene, i, lines)
         scene.wait(0.3)
 
     bars = code.bars_of({"ins"})
     scene.play(LaggedStart(*[Indicate(b, color=ORANGE, scale_factor=2.4) for b in bars],
-                           lag_ratio=0.2), Circumscribe(tool, color=ORANGE, run_time=1.6))
-    _cap(mv, "оранжевая полоска слева — строка добавлена компилятором, а не нами")
+                           lag_ratio=0.12), Circumscribe(tool, color=ORANGE, run_time=1.6))
     code.hide_highlight(scene)
-    scene.wait(0.6)
+    scene.wait(0.8)
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()))
 
 
@@ -261,37 +325,52 @@ def s2_shadow(mv: Movie) -> None:
     mv.title.show(scene, "shadow memory")
     i = code.find("int counter = 0;")
     code.highlight(scene, i, 4, 11)
-    _cap(mv, "память программы: counter занимает 4 байта — 00 00 00 00")
+    _cap(mv, "counter занимает 4 байта")
     scene.play(*[FadeIn(m, shift=RIGHT * 0.3) for m in shadow.memory_parts()], run_time=0.6)
     scene.play(*shadow.flash_bytes_anims(0, 4, GREY_B), run_time=0.5)
-    _cap(mv, "shadow memory: служебная память TSan — «тень» памяти программы")
+    _cap(mv, "Shadow memory используется как служебная память TSan")
     cells = list(shadow.cells)
     others = list(shadow.links)
     scene.play(*[GrowFromCenter(c) for c in cells], *[FadeIn(m) for m in others],
                *shadow.unflash_bytes_anims(), run_time=0.9)
-    _cap(mv, "на каждые 8 байт памяти — 4 shadow-ячейки: кто и когда их трогал")
+    _cap(mv, "Каждые 8 байт памяти приходится 4 ячейки Shadow memory")
     scene.wait(0.6)
-    _cap(mv, "counter занимает байты 0–3 → его тень: ячейки 0 и 1")
+    _cap(mv, "Counter занимает первые 4 байта (ячейки 0-3),\n"
+             "Shadow memory занимает ячейки 0 и 1")
     scene.play(Indicate(shadow.cells[0], color=YELLOW), Indicate(shadow.cells[1], color=YELLOW),
                run_time=0.8)
 
+    counter = EventCounter(anchor=COUNTER_ANCHOR)
+    mv.counter = counter
+    i = code.find("counter++")
+    start = code.text(i).index("counter++")
+    code.highlight(scene, i, start, start + 9)
+    _cap(mv, "e (epoch) - номер события потока. Каждый поток имеет свой счетчик,\n"
+             "считающий каждую итерацию инкремента counter")
+    scene.play(*[FadeIn(m, shift=RIGHT * 0.2) for m in counter.parts()], run_time=0.6)
+    _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
+           memory=_V(*shadow.memory_parts()), cells=_V(*shadow.shadow_parts()),
+           counter=_V(*counter.parts()))
+    scene.wait(0.4)
+
     code.highlight(scene, code.find("__tsan_write4"))
-    _cap(mv, "__tsan_write4 от T1: TSan пишет в тень «T1 e1 W»", t2c={"T1": thread_color("T1")})
-    _write_shadow(mv, "T1", mv.model.tick("T1"))
-    _cap(mv, "T1 — кто трогал, e1 — epoch T1 (счётчик его событий), W — запись")
+    _cap(mv, "__tsan_write4 от потока T1 пишет в Shadow memory «T1 e1 W»",
+         t2c={"T1": thread_color("T1")})
+    _write_shadow(mv, "T1")
     scene.wait(0.8)
-    _cap(mv, "новая итерация T1 — epoch растёт, ячейка перелистывается: «T1 e2 W»")
-    _write_shadow(mv, "T1", mv.model.tick("T1"))
+    _write_shadow(mv, "T1")
     scene.wait(0.3)
-    _write_shadow(mv, "T1", mv.model.tick("T1"))
-    _cap(mv, "теперь пишет T2 — ячейка помнит последнее обращение: «T2 e1 W»",
+    _write_shadow(mv, "T1")
+    _cap(mv, "У T2 свой счетчик,\n"
+             "ячейка Shadow memory помнит только последнее обращение",
          t2c={"T2": thread_color("T2")})
-    _write_shadow(mv, "T2", mv.model.tick("T2"))
+    _write_shadow(mv, "T2")
     i = code.find("__tsan_read4")
     code.highlight(scene, i)
-    _cap(mv, "чтение тоже попадает в тень: R — чтение, «T2 e2 R»")
-    _write_shadow(mv, "T2", mv.model.tick("T2"), is_write=False)
+    _write_shadow(mv, "T2", is_write=False)
     code.hide_highlight(scene)
+    scene.play(FadeOut(_V(*counter.parts())), run_time=0.4)
+    mv.counter = None
     scene.wait(0.6)
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
            memory=_V(*shadow.memory_parts()), cells=_V(*shadow.shadow_parts()))
@@ -304,13 +383,13 @@ def s3_vector_clock(mv: Movie) -> None:
 
     i = code.find("int main(void)")
     code.highlight(scene, i)
-    _cap(mv, "у каждого потока — свой vector clock: по одной ячейке на каждый поток")
+    _cap(mv, "Каждый поток имеет свой Vector Clock,\n"
+             "по одной ячейке счетчика событий «e» на каждый")
     scene.play(*[FadeIn(m, shift=RIGHT * 0.3) for m in main.parts()], *main.expand_anims(),
                run_time=0.8)
     scene.play(*main.add_header(), run_time=0.4)
-    _cap(mv, "main T1 T2 — сколько событий (тиков) каждого потока видел этот поток")
+    _cap(mv, "main T1 T2 - подсчет событий (тиков) каждого потока")
     scene.wait(0.6)
-    _cap(mv, "tick: событие потока — своя ячейка +1, чужие не трогает")
     scene.play(main.tick_group(TICK_RT))
     for tid in ("T1", "T2"):
         i = code.find(f"pthread_create(&{tid.lower()}")
@@ -321,16 +400,16 @@ def s3_vector_clock(mv: Movie) -> None:
         fly = main.digit_copy("main")
         _fly(scene, fly, strip.slot_center("main"))
         _merge(scene, strip, model.copy_clock(tid, "main"))
-    _cap(mv, "create: поток наследует clock родителя — T1 и T2 начинают с [1 0 0]")
+    _cap(mv, "Посредством create наследуется clock родителя потоками")
     scene.wait(0.6)
 
     band = ClockBand(model, anchor=BAND_ANCHOR)
     mv.band = band
     scene.play(*band.create_anims(), run_time=0.6)
-    _cap(mv, "полоса времени: один столбец = один квант; в нём clock всех потоков")
+    _cap(mv, "Представим кванты времени в виде столбцов")
     scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE), run_time=0.5)
 
-    _cap(mv, "случай 1: синхронизации нет — тики T1 и T2 чередуются по квантам")
+    _cap(mv, "Рассмотрим ситуацию №1: Синхронизация между потоками отсутствует")
     i = code.find("counter++")
     start = code.text(i).index("counter++")
     code.highlight(scene, i, start, start + 9)
@@ -339,60 +418,16 @@ def s3_vector_clock(mv: Movie) -> None:
                    *band.record_anims({strip.owner: {strip.owner}}, f"{strip.owner} +1",
                                       thread_color(strip.owner)), run_time=TICK_RT)
     k = band.last()
-    _cap(mv, "чужие ячейки стоят на 0: T2.clock[T1] = 0 и T1.clock[T2] = 0\nпотоки слепы друг к другу")
     scene.play(Indicate(band.cell_digit(k, "T2", "T1"), color=RACE_RED),
                Indicate(band.cell_digit(k, "T1", "T2"), color=RACE_RED),
                Indicate(t2.slot("T1"), color=WHITE), run_time=0.9)
-    scene.wait(0.6)
-
-    scene.play(*[s.animate.set_opacity(0.3) for s in _strip_parts(mv)], *band.reset_anims(),
-               run_time=0.5)
-    m2 = ClockModel(OWNERS, OWNERS)
-    band.model = m2
-    _cap(mv, "случай 2: одна синхронизация — join")
-    m2.tick("main")
-    m2.copy_clock("T1", "main")
-    m2.copy_clock("T2", "main")
-    scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE), run_time=0.5)
-    m2.tick("T1")
-    scene.play(*band.record_anims({"T1": {"T1"}}, "T1 +1", thread_color("T1")), run_time=0.5)
-    m2.tick("T2")
-    scene.play(*band.record_anims({"T2": {"T2"}}, "T2 +1", thread_color("T2")), run_time=0.5)
-    ch = m2.merge_max("main", "T1")
-    scene.play(*band.record_anims({"main": set(ch)}, "join", ORANGE), run_time=0.6)
-    _cap(mv, f"join: main ждёт T1 и вбирает его clock: main ← max(main, T1) = {_vector(m2, 'main')}")
-    scene.play(Indicate(band.cell_digit(band.last(), "main", "T1"), color=YELLOW), run_time=0.8)
-    m2.tick("T2")
-    scene.play(*band.record_anims({"T2": {"T2"}}, "T2 +1", thread_color("T2")), run_time=0.5)
-    _cap(mv, "T2 продолжает вслепую: T2.clock[T1] = 0 — тик T1 он не видел")
-    scene.play(Indicate(band.cell_digit(band.last(), "T2", "T1"), color=RACE_RED), run_time=0.8)
-    scene.wait(0.6)
-
-    scene.play(*band.reset_anims(), run_time=0.5)
-    m3 = ClockModel(OWNERS, OWNERS)
-    band.model = m3
-    _cap(mv, "случай 3: несколько синхронизаций — create и два join")
-    m3.tick("main")
-    m3.copy_clock("T1", "main")
-    m3.copy_clock("T2", "main")
-    scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE), run_time=0.5)
-    m3.tick("T1")
-    scene.play(*band.record_anims({"T1": {"T1"}}, "T1 +1", thread_color("T1")), run_time=0.5)
-    ch = m3.merge_max("main", "T1")
-    scene.play(*band.record_anims({"main": set(ch)}, "join", ORANGE), run_time=0.5)
-    m3.tick("T2")
-    scene.play(*band.record_anims({"T2": {"T2"}}, "T2 +1", thread_color("T2")), run_time=0.5)
-    ch = m3.merge_max("main", "T2")
-    scene.play(*band.record_anims({"main": set(ch)}, "join", ORANGE), run_time=0.5)
-    _cap(mv, "join ×2: main вбирает clock обоих потоков —\nmain.clock[T1] и main.clock[T2] догнали")
-    k = band.last()
-    scene.play(Indicate(band.cell_digit(k, "main", "T1"), color=GREEN),
-               Indicate(band.cell_digit(k, "main", "T2"), color=GREEN), run_time=0.8)
     scene.wait(0.5)
-    scene.play(*band.hide_anims(), *[s.animate.set_opacity(1.0) for s in _strip_parts(mv)],
-               run_time=0.6)
+    _check(mv, code=code.group(), title=mv.title.current,
+           caption=_V(*mv.caption.parts()), band=_V(*band.parts()))
+
+    scene.play(*band.hide_anims(), run_time=0.6)
     mv.band = None
-    _cap(mv, "итог: без синхронизации часы расходятся; join их сводят")
+    _cap(mv, "Отсутствие синхронизации приводит к расхождению clock")
     code.hide_highlight(scene)
     scene.wait(0.6)
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
@@ -408,43 +443,49 @@ def s4_join(mv: Movie) -> None:
         i = code.find(f"pthread_create(&{tid.lower()}")
         code.highlight(scene, i)
         strip = mv.strips[tid]
-        _cap(mv, f"create: поток {tid} получает копию clock родителя: {tid} ← main",
+        _cap(mv, "Happens-before при create - T1 начинает с копии clock main"
+             if tid == "T1" else "Аналогично для T2",
              t2c={tid: thread_color(tid)})
         scene.play(Circumscribe(strip.slot("main"), color=thread_color(tid)), run_time=0.8)
         scene.play(*_edge_in(mv, _create_edge(mv, tid)), run_time=0.5)
-        _cap(mv, f"hb: всё, что main сделал до create, раньше любых действий {tid}")
         scene.wait(0.5)
 
     i = code.find("counter++")
     start = code.text(i).index("counter++")
     code.highlight(scene, i, start, start + 9)
-    _cap(mv, "итерация counter++ = событие потока → tick: своя ячейка +1\nи запись в shadow memory")
+    _cap(mv, "Событие потока представляется итерацией counter++, сопровождаемой\n"
+             "записью в Shadow memory и тик в свою ячейку счетчика событий")
     for who in ("T1", "T1", "T2", "T1", "T2", "T1", "T1"):
         _tick_shadow(mv, who)
-    _cap(mv, f"T1 накрутил {model.get('T1', 'T1')}, T2 — {model.get('T2', 'T2')}; "
-             f"но T2.clock[T1] = {model.get('T2', 'T1')} — потоки друг друга не видят")
+    _cap(mv, "Видим расхождение, поскольку потоки не синхронизированы")
     scene.wait(0.6)
 
     for tid in ("T1", "T2"):
         i = code.find(f"pthread_join({tid.lower()}")
         code.highlight(scene, i)
         strip = mv.strips[tid]
-        _cap(mv, f"join: main блокируется и ждёт завершения потока {tid}",
+        _cap(mv, "join выглядит как блокировка main и ожидание завершения потока T1"
+             if tid == "T1" else "Аналогично для T2",
              t2c={tid: thread_color(tid)})
         scene.play(Circumscribe(main.label, color=MAIN_COLOR), run_time=0.8)
         scene.wait(0.4)
         fly = strip.digit_copy(tid)
         _fly(scene, fly, main.slot_center(tid), run_time=0.7)
         _merge(scene, main, model.merge_max("main", tid))
-        _cap(mv, f"после join: main ← max(main, {tid}) = {_vector(model, 'main')} — часы перелистываются")
+        _cap(mv, f"после join clock перелистываются на {_vector(model, 'main')}")
         scene.play(*_edge_in(mv, _join_edge(mv, tid)), run_time=0.5)
-        _cap(mv, f"hb {tid} → main: все записи {tid} раньше дальнейших действий main")
+        _cap(mv, "Happens-before показывает, что все записи T1\n"
+                 "раньше дальнейших действий main"
+                 if tid == "T1" else
+                 "Happens-before показывает, что все записи T2\n"
+                 "теперь так же раньше дальнейших действий main")
         scene.wait(0.5)
 
     i = code.find("printf")
     start = code.text(i).rindex("counter")
     code.highlight(scene, i, start, start + 7)
-    _cap(mv, "printf читает counter после обоих join: записи T1 и T2\nуже «в прошлом» main — гонки нет")
+    _cap(mv, "Происходит чтение printf'ом переменной counter,\n"
+             "race condition = false после двух join")
     scene.play(*mv.shadow.flash_bytes_anims(0, 4, GREY_B), run_time=0.5)
     code.hide_highlight(scene)
     scene.play(*mv.shadow.unflash_bytes_anims(), run_time=0.4)
@@ -452,10 +493,17 @@ def s4_join(mv: Movie) -> None:
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
            zone=_right_zone(mv))
 
+    dimmed = [m for m in _right_zone(mv)] + [m for e in mv.edges for m in e]
+    scene.play(*[m.animate.set_opacity(0.3) for m in dimmed], run_time=0.4)
+    _band_summary(mv)
+    scene.play(*[m.animate.set_opacity(1.0) for m in dimmed], run_time=0.5)
+    _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
+           zone=_right_zone(mv))
+
 
 def s5_check(mv: Movie) -> None:
     scene, code = mv.scene, mv.code
-    mv.title.show(scene, "Проверка")
+    mv.title.show(scene, "Итог")
     mv.caption.hide(scene)
     if mv.chip is not None:
         scene.play(FadeOut(mv.chip), run_time=0.4)

@@ -326,6 +326,35 @@ class ShadowRow:
         ]
 
 
+class EventCounter:
+    def __init__(self, owners=("T1", "T2"), anchor=(5.05, 2.45), font_size: int = 15) -> None:
+        self.font_size = font_size
+        self.counts = dict.fromkeys(owners, 0)
+        self.title = mono("счётчик событий", 13, GREY_A)
+        self.labels = VGroup(*[mono(who, font_size, thread_color(who)) for who in owners])
+        self.values = {who: mono("e0", font_size, YELLOW) for who in owners}
+        rows = VGroup(*[VGroup(label, self.values[who]) for who, label in zip(owners, self.labels)])
+        rows.arrange(DOWN, aligned_edge=LEFT, buff=0.14)
+        self.title.next_to(rows, UP, buff=0.14).align_to(rows, LEFT)
+        VGroup(self.title, rows).move_to([anchor[0], anchor[1], 0.0], aligned_edge=UL)
+        for value in self.values.values():
+            value.set_x(anchor[0] + LABEL_COL_W - value.width / 2)
+
+    def bump(self, who: str) -> int:
+        self.counts[who] += 1
+        return self.counts[who]
+
+    def flip_group(self, who: str, value: int, run_time: float = 0.45) -> AnimationGroup:
+        old = self.values[who]
+        new = mono(f"e{value}", self.font_size, YELLOW).move_to(old)
+        self.values[who] = new
+        shift = UP * 0.25
+        return AnimationGroup(FadeOut(old, shift=shift), FadeIn(new, shift=shift), run_time=run_time)
+
+    def parts(self) -> list:
+        return [self.title, *self.labels, *self.values.values()]
+
+
 class InstrumentedCode:
     def __init__(self, lines, *, font_size: int = CODE_FS, pitch: float = CODE_PITCH,
                  top: float = CODE_TOP, left: float = CODE_LEFT) -> None:

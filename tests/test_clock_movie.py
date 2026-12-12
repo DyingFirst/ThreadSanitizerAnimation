@@ -34,6 +34,7 @@ from tsan_animation.scenes import clock_movie
 from tsan_animation.scenes.clock_movie import (
     BAND_ANCHOR,
     CAPTION_ANCHOR,
+    COUNTER_ANCHOR,
     CREATE_DY,
     CREATE_X,
     END_PAUSE,
@@ -45,6 +46,7 @@ from tsan_animation.scenes.clock_movie import (
     OWNERS,
     PACE,
     SEQUENCE_NAMES,
+    SHADOW_ANCHOR,
     STRIP_X,
     STRIP_Y,
     TIME_LIMIT,
@@ -73,6 +75,7 @@ from tsan_animation.scenes.clock_widgets import (
     ClockBand,
     ClockModel,
     ClockStrip,
+    EventCounter,
     InstrumentedCode,
     ShadowRow,
     char_advance,
@@ -610,6 +613,43 @@ def test_shadow_cells_cover_two_bytes_each():
     assert_in_frame({"bytes": shadow.bytes, "cells": shadow.cells, "title": shadow.title})
 
 
+def test_event_counter_counts_per_thread_and_flips_value():
+    counter = EventCounter(anchor=COUNTER_ANCHOR)
+    assert counter.counts == {"T1": 0, "T2": 0}
+    old = counter.values["T1"]
+    center = old.get_center().copy()
+    group = counter.flip_group("T1", counter.bump("T1"))
+    group.begin()
+    group.finish()
+    assert counter.counts == {"T1": 1, "T2": 0}
+    assert counter.values["T1"].text == "e1"
+    assert counter.values["T2"].text == "e0"
+    assert old not in counter.parts()
+    assert np.allclose(counter.values["T1"].get_center(), center, atol=1e-6)
+    assert np.linalg.norm(old.get_center() - center) == pytest.approx(0.25)
+    assert counter.title.get_top()[1] <= COUNTER_ANCHOR[1] + 1e-6
+    assert counter.title.get_left()[0] == pytest.approx(COUNTER_ANCHOR[0], abs=1e-6)
+
+
+def test_event_counter_fits_beside_shadow_cells():
+    shadow = ShadowRow("counter", anchor=SHADOW_ANCHOR)
+    counter = EventCounter(anchor=COUNTER_ANCHOR)
+    caption = Caption(CAPTION_ANCHOR)
+    named = {
+        "code": _instrumented_code().group(),
+        "title": mono("shadow memory", TITLE_FS).to_corner(UP + LEFT, buff=0.4),
+        "shadow": VGroup(*shadow.memory_parts(), *shadow.shadow_parts()),
+        "counter": VGroup(*counter.parts()),
+        "caption": caption.build("e (epoch) - номер события потока. Каждый поток имеет свой счетчик,\n"
+                                 "считающий каждую итерацию инкремента counter"),
+    }
+    assert_in_frame(named)
+    assert_no_overlaps(named)
+    assert min(m.get_left()[0] for m in counter.parts()) >= shadow.cells.get_right()[0] + 0.3
+    assert np.allclose(shadow.cells.get_right()[0], shadow.bytes.get_right()[0], atol=0.05)
+    assert max(m.get_top()[1] for m in counter.parts()) <= COUNTER_ANCHOR[1] + 1e-6
+
+
 def test_caption_limits_lines_and_width_and_stays_above_frame_bottom():
     caption = Caption(CAPTION_ANCHOR)
     one = caption.build("counter — общая переменная обоих потоков")
@@ -744,28 +784,94 @@ def test_paced_slows_waits_because_scene_wait_plays_wait(tmp_path):
 
 @pytest.fixture(scope="module")
 def dry_movie(tmp_path_factory):
-    """Весь фильм всухую: раскладка с проверками, тайминг по секциям, все введённые стрелки."""
-    spawned = []
+    """Весь фильм всухую: раскладка, тайминг, стрелки, подписи, полоса времени, состояния часов."""
+    spawned, captions, bands, writes, hides = [], [], [], [], []
+    snaps = {}
+    state = SimpleNamespace(section=SEQUENCE_NAMES[0])
     real_edge_in = clock_movie._edge_in
+    real_show, real_hide = Caption.show, Caption.hide
+    real_band_hide, real_band_reset = ClockBand.hide_anims, ClockBand.reset_anims
+    real_cells = ShadowRow.cell_anims
+
+    def heads(band):
+        return [c[0].text for c in band.columns]
+
+    def caption_text(caption):
+        if caption.current is None:
+            return None
+        return "\n".join(row.original_text for row in caption.current)
 
     def edge_in(mv, edge):
         spawned.append(SimpleNamespace(
             edge=[m.copy() for m in edge], hits=_stage_hits(mv.scene, VGroup(*edge))))
         return real_edge_in(mv, edge)
 
+    def show(self, scene, text, *args, **kwargs):
+        captions.append((state.section, text))
+        return real_show(self, scene, text, *args, **kwargs)
+
+    def hide(self, scene, *args, **kwargs):
+        hides.append((state.section, caption_text(self)))
+        return real_hide(self, scene, *args, **kwargs)
+
+    def band_hide(self):
+        bands.append((state.section, heads(self)))
+        return real_band_hide(self)
+
+    def band_reset(self):
+        bands.append((state.section, heads(self)))
+        return real_band_reset(self)
+
+    def cells(self, i, tid, epoch, is_write=True):
+        writes.append((state.section, i, tid, epoch, "W" if is_write else "R"))
+        return real_cells(self, i, tid, epoch, is_write)
+
+    class SpyTimer(Timer):
+        def mark(self, name):
+            Timer.mark(self, name)
+            if name not in SEQUENCE_NAMES:
+                state.section = None
+                return
+            snaps[name] = {
+                "vectors": {who: list(mv.model.vector(who)) for who in OWNERS},
+                "counter": mv.counter is not None,
+                "band": mv.band is not None,
+            }
+            idx = SEQUENCE_NAMES.index(name) + 1
+            state.section = SEQUENCE_NAMES[idx] if idx < len(SEQUENCE_NAMES) else None
+
     clock_movie._edge_in = edge_in
+    Caption.show, Caption.hide = show, hide
+    ClockBand.hide_anims, ClockBand.reset_anims = band_hide, band_reset
+    ShadowRow.cell_anims = cells
     try:
         with tempconfig({"media_dir": str(tmp_path_factory.mktemp("dry-media")),
                          "progress_bar": "none"}):
             scene = Scene()
             mv = make_movie(scene, None, True)
-            timer = Timer()
+            timer = SpyTimer()
             with fast_forward(scene, timer):
                 _run(mv, None, timer)
     finally:
         clock_movie._edge_in = real_edge_in
+        Caption.show, Caption.hide = real_show, real_hide
+        ClockBand.hide_anims, ClockBand.reset_anims = real_band_hide, real_band_reset
+        ShadowRow.cell_anims = real_cells
     timer.mark("total")
-    return SimpleNamespace(scene=scene, mv=mv, marks=dict(timer.marks), spawned=spawned)
+    return SimpleNamespace(scene=scene, mv=mv, marks=dict(timer.marks), spawned=spawned,
+                           captions=captions, bands=bands, writes=writes, hides=hides,
+                           snaps=snaps)
+
+
+def _first_section(dry_movie, needle: str) -> str:
+    mentions = [s for s in SEQUENCE_NAMES
+                if any(needle in text for section, text in dry_movie.captions if section == s)]
+    assert mentions, needle
+    return mentions[0]
+
+
+def _captions(dry_movie, section: str) -> list[str]:
+    return [text for sec, text in dry_movie.captions if sec == section]
 
 
 def test_full_movie_dry_run_keeps_layout_and_fits_time_limit(dry_movie):
@@ -774,10 +880,109 @@ def test_full_movie_dry_run_keeps_layout_and_fits_time_limit(dry_movie):
     assert [n for n in marks if n != "total"] == SEQUENCE_NAMES
     times = [marks[n] for n in (*SEQUENCE_NAMES, "total")]
     assert all(b > a for a, b in zip(times, times[1:]))
-    assert all(b - a <= 60.0 for a, b in zip(times, times[1:]))
+    assert all(b - a <= 85.0 for a, b in zip(times, times[1:]))
     assert TIME_LIMIT == 239.0 < 240.0
     assert times[-1] + RENDER_OVERHEAD <= TIME_LIMIT
     assert marks["total"] == pytest.approx(marks["S5"] + END_PAUSE * PACE)
+
+
+def test_each_concept_is_introduced_before_it_is_used(dry_movie):
+    order = [_first_section(dry_movie, needle) for needle in (
+        "событи", "epoch", "Vector Clock", "тик", "create", "Happens-before", "join")]
+    assert order == ["S1", "S2", "S3", "S3", "S3", "S4", "S4"]
+    assert _first_section(dry_movie, "счетчик") == "S2"
+    assert _first_section(dry_movie, "синхронизац") == "S3"
+    assert _first_section(dry_movie, "ситуацию №2") == "S4"
+    assert all("join" not in text for text in _captions(dry_movie, "S3"))
+    assert all("Happens-before" not in text for text in _captions(dry_movie, "S3"))
+
+
+APPROVED_CAPTIONS = [
+    ("S1", "Вставка вызовов TSan компилятором в программу"),
+    ("S1", "__tsan_func_entry: Вход потока в функцию"),
+    ("S1", "__tsan_read4 - событие чтения counter, __tsan_write4 - событие записи counter"),
+    ("S1", "__tsan_func_exit - выход из функции"),
+    ("S2", "counter занимает 4 байта"),
+    ("S2", "Shadow memory используется как служебная память TSan"),
+    ("S2", "Каждые 8 байт памяти приходится 4 ячейки Shadow memory"),
+    ("S2", "Counter занимает первые 4 байта (ячейки 0-3),\nShadow memory занимает ячейки 0 и 1"),
+    ("S2", "e (epoch) - номер события потока. Каждый поток имеет свой счетчик,\n"
+           "считающий каждую итерацию инкремента counter"),
+    ("S2", "__tsan_write4 от потока T1 пишет в Shadow memory «T1 e1 W»"),
+    ("S2", "У T2 свой счетчик,\nячейка Shadow memory помнит только последнее обращение"),
+    ("S3", "Каждый поток имеет свой Vector Clock,\nпо одной ячейке счетчика событий «e» на каждый"),
+    ("S3", "main T1 T2 - подсчет событий (тиков) каждого потока"),
+    ("S3", "Посредством create наследуется clock родителя потоками"),
+    ("S3", "Представим кванты времени в виде столбцов"),
+    ("S3", "Рассмотрим ситуацию №1: Синхронизация между потоками отсутствует"),
+    ("S3", "Отсутствие синхронизации приводит к расхождению clock"),
+    ("S4", "Happens-before при create - T1 начинает с копии clock main"),
+    ("S4", "Аналогично для T2"),
+    ("S4", "Событие потока представляется итерацией counter++, сопровождаемой\n"
+           "записью в Shadow memory и тик в свою ячейку счетчика событий"),
+    ("S4", "Видим расхождение, поскольку потоки не синхронизированы"),
+    ("S4", "join выглядит как блокировка main и ожидание завершения потока T1"),
+    ("S4", "после join clock перелистываются на [1 7 0]"),
+    ("S4", "Happens-before показывает, что все записи T1\nраньше дальнейших действий main"),
+    ("S4", "Аналогично для T2"),
+    ("S4", "после join clock перелистываются на [1 7 4]"),
+    ("S4", "Happens-before показывает, что все записи T2\n"
+           "теперь так же раньше дальнейших действий main"),
+    ("S4", "Происходит чтение printf'ом переменной counter,\nrace condition = false после двух join"),
+    ("S4", "Рассмотрим ситуацию №2 с одной синхронизацией"),
+    ("S4", "join выглядит так, что main вбирает clock T1 и принимает значение [1 1 0]"),
+    ("S4", "T2 в свою очередь продолжает без синхронизации, тик T1 ему не виден"),
+    ("S4", "Рассмотрим ситуацию №3 - несколько синхронизаций"),
+    ("S4", "main принимает значение clock обоих потоков"),
+]
+
+
+def test_captions_match_the_approved_wording(dry_movie):
+    assert dry_movie.captions == APPROVED_CAPTIONS
+    assert ("S1", "__tsan_func_exit - выход из функции") in dry_movie.hides
+    assert _captions(dry_movie, "S5") == []
+
+
+def test_time_band_moves_from_vector_clock_section_to_join_section(dry_movie):
+    assert dry_movie.bands == [
+        ("S3", ["create", "T1+1", "T2+1", "T1+1", "T2+1"]),
+        ("S4", ["create", "T1+1", "T2+1", "join", "T2+1"]),
+        ("S4", ["create", "T1+1", "join", "T2+1", "join"]),
+    ]
+    assert all(section not in ("S1", "S2", "S5") for section, _ in dry_movie.bands)
+    s4 = _captions(dry_movie, "S4")
+    assert s4[0] == "Happens-before при create - T1 начинает с копии clock main"
+    assert s4[1] == "Аналогично для T2"
+    assert s4[-1] == "main принимает значение clock обоих потоков"
+    assert _captions(dry_movie, "S3")[-1] == "Отсутствие синхронизации приводит к расхождению clock"
+
+
+def test_live_clocks_follow_each_section(dry_movie):
+    snaps = dry_movie.snaps
+    zero = {who: [0, 0, 0] for who in OWNERS}
+    assert snaps["S1"]["vectors"] == zero and snaps["S2"]["vectors"] == zero
+    assert snaps["S2"]["counter"] is False
+    assert snaps["S3"]["band"] is False and snaps["S4"]["band"] is False
+    assert snaps["S3"]["vectors"] == {"main": [1, 0, 0], "T1": [1, 2, 0], "T2": [1, 0, 2]}
+    assert snaps["S4"]["vectors"] == {"main": [1, 7, 4], "T1": [1, 7, 0], "T2": [1, 0, 4]}
+    assert snaps["S5"]["vectors"] == {"main": [1, 0, 0], "T1": [1, 3, 0], "T2": [1, 0, 1]}
+    assert snaps["S5"]["vectors"]["T2"][1] < snaps["S5"]["vectors"]["T1"][1]
+
+
+def test_shadow_section_uses_its_own_event_counter(dry_movie):
+    s2 = [(i, tid, epoch, op) for section, i, tid, epoch, op in dry_movie.writes if section == "S2"]
+    assert len(s2) == 10
+    assert [w for w in s2 if w[0] == 0] == [
+        (0, "T1", 1, "W"), (0, "T1", 2, "W"), (0, "T1", 3, "W"), (0, "T2", 1, "W"), (0, "T2", 2, "R")]
+    assert [w[1:] for w in s2 if w[0] == 1] == [w[1:] for w in s2 if w[0] == 0]
+    assert dry_movie.writes[0][0] == "S2"
+    assert all(epoch >= 1 for *_, epoch, _ in dry_movie.writes)
+
+
+def test_summary_section_clears_the_last_caption_before_the_replay(dry_movie):
+    last = _captions(dry_movie, "S4")[-1]
+    assert dry_movie.hides[-2:] == [("S5", last), ("S5", None)]
+    assert dry_movie.snaps["S5"]["counter"] is False
 
 
 def test_every_arrow_enters_a_clear_stage_and_never_crosses(dry_movie):
@@ -819,10 +1024,11 @@ def test_measure_movie_reports_section_marks_and_total(monkeypatch):
 
 def test_removed_sections_are_absent():
     source = Path(clock_movie.__file__).read_text(encoding="utf-8")
-    for gone in ("happens-before", "happens before", "INTERLEAVING", "_replay_unsynced",
-                 "def _lanes", "atomic", "race condition", "Механизм", "def s1_code",
-                 "def s6_", "def s7_", "def s8_", "def s9_", "def s10_"):
+    for gone in ("INTERLEAVING", "_replay_unsynced", "def _lanes", "atomic", "Механизм",
+                 "def s1_code", "def s6_", "def s7_", "def s8_", "def s9_", "def s10_"):
         assert gone not in source, gone
+    assert source.count("Happens-before") == 3
+    assert source.count("race condition = false") == source.count("race condition") == 1
     for name in ("s6_happens_before", "s7_atomic", "s8_race", "s9_mechanism", "s10_check"):
         assert not hasattr(clock_movie, name), name
 
@@ -852,8 +1058,8 @@ def test_only_rejects_unknown_sequences():
         render_v2.main(["--only", "S1,S6"])
 
 
-def test_default_output_is_fourth_variant():
-    assert render_v2.DEFAULT_OUT == Path("video/04_Tsan.mp4")
+def test_default_output_is_sixth_variant():
+    assert render_v2.DEFAULT_OUT == Path("video/06_Tsan.mp4")
     assert render_v2.DEFAULT_OUT.suffix == ".mp4"
 
 
@@ -891,7 +1097,7 @@ def test_report_panel_fits_beside_instrumented_code():
     term = term_panel(lines, font_size=13, colors={0: GREY_B, 2: RACE_RED})
     term.to_edge(RIGHT, buff=0.35).set_y(0.4)
     code = _instrumented_code()
-    title = mono("Проверка", TITLE_FS).to_corner(UP + LEFT, buff=0.4)
+    title = mono("Итог", TITLE_FS).to_corner(UP + LEFT, buff=0.4)
     named = {"terminal": term, "code": code.group(), "title": title}
     assert_in_frame(named)
     assert_no_overlaps(named)
