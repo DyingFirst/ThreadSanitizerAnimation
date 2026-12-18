@@ -246,7 +246,7 @@ class ClockStrip:
 
 
 class ShadowRow:
-    def __init__(self, name: str = "counter", n_bytes: int = 8, anchor=(0.5, 2.72)) -> None:
+    def __init__(self, name: str = "counter", n_bytes: int = 4, anchor=(0.5, 2.72)) -> None:
         self.n_bytes = n_bytes
         self.n_cells = n_bytes // 2
         byte_w, byte_h, self.gap = 0.47, 0.42, 0.06
@@ -599,7 +599,7 @@ class ClockBand:
     HEADER_BUFF = 0.08
 
     def __init__(self, model: ClockModel, rows=("main", "T1", "T2"), anchor=(0.6, -1.6),
-                 max_cols: int = 5) -> None:
+                 max_cols: int = 5, tags: dict | None = None) -> None:
         self.model = model
         self.rows = tuple(rows)
         self.comps = model.components
@@ -610,8 +610,9 @@ class ClockBand:
         rows_top = anchor[1] - self.HEADER_H - self.HEADER_BUFF
         self.row_y = [rows_top - self.MINI_H / 2 - r * (self.MINI_H + self.ROW_BUFF)
                       for r in range(len(self.rows))]
+        tags = tags or {}
         self.labels = VGroup(*[
-            mono(who, self.LABEL_FS, color=thread_color(who)).move_to(
+            self._label_block(who, tags.get(who)).move_to(
                 [anchor[0], self.row_y[r], 0.0], aligned_edge=LEFT,
             ) for r, who in enumerate(self.rows)
         ])
@@ -619,6 +620,12 @@ class ClockBand:
             [anchor[0], self.header_y, 0.0], aligned_edge=LEFT,
         )
         self.columns = VGroup()
+
+    def _label_block(self, who: str, tag: str | None):
+        label = mono(who, self.LABEL_FS, color=thread_color(who))
+        if not tag:
+            return label
+        return VGroup(label, mono(tag, 13, GREY_A)).arrange(DOWN, buff=0.05)
 
     def create_anims(self) -> list:
         return [
@@ -680,6 +687,24 @@ class ClockBand:
         return [*self.labels, self.header_label, *self.columns]
 
 
+class BigClockBand(ClockBand):
+    MINI_W = 0.29
+    MINI_H = 0.62
+    DIGIT_FS = 20
+    MINI_BUFF = 0.03
+    CELL_BUFF = 0.10
+    ROW_BUFF = 0.18
+    LABEL_FS = 22
+    HEADER_FS = 15
+    HEADER_H = 0.28
+    HEADER_BUFF = 0.08
+
+    def __init__(self, model: ClockModel, anchor, max_cols: int = 5,
+                 tags: dict | None = None) -> None:
+        super().__init__(model, anchor=anchor, max_cols=max_cols,
+                         tags={"T1": "worker", "T2": "worker"} if tags is None else tags)
+
+
 def edge_label(edge) -> Text:
     return edge[-1]
 
@@ -715,11 +740,11 @@ def elbow_channel(edge) -> tuple[float, float]:
     return float(mid.get_start()[0]), float((mid.get_start()[1] + mid.get_end()[1]) / 2)
 
 
-def term_panel(lines, font_size: int = 13, colors: dict | None = None) -> VGroup:
+def term_panel(lines, font_size: int = 13, colors: dict | None = None, buff: float = 0.12) -> VGroup:
     colors = colors or {}
     rows = VGroup(*[
         mono(ln, font_size, color=colors.get(k, WHITE)) for k, ln in enumerate(lines)
-    ]).arrange(DOWN, aligned_edge=LEFT, buff=0.12)
+    ]).arrange(DOWN, aligned_edge=LEFT, buff=buff)
     bg = RoundedRectangle(
         width=rows.width + 0.6, height=rows.height + 0.45, corner_radius=0.1,
     ).set_stroke(GREY_B, 1.2).set_fill(BLACK, 1.0)

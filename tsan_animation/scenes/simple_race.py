@@ -26,7 +26,7 @@ from manim import (
 
 from ..entities import code_panel, memory_cell, report_panel
 from ..layout import short_loc
-from ..runner import ExampleRun, RACE_DEMO
+from ..runner import ExampleRun, IR_COMMAND, RACE_DEMO
 from ..theme import RACE_RED
 from .walkthrough import (
     CodeWalkthrough,
@@ -87,6 +87,57 @@ def created_by_lines(run: ExampleRun) -> list[str]:
         f"Thread {tid} created by main thread at: {loc}"
         for tid, loc in sorted(found)
     ]
+
+
+IR_COMMAND_LINE = "$ " + " ".join(IR_COMMAND) + " race_demo.c"
+IR_ELLIPSIS = "  ..."
+_IR_LABEL_RE = re.compile(r"\w+:")
+_IR_LOOP_TAIL_RE = re.compile(r", !llvm\.loop !\d+")
+
+
+def _ir_function(ir: str, name: str, *, loop: bool) -> list[str]:
+    """Тело функции из LLVM IR: команды clang, строки с вызовами __tsan_*, прочее — «...».
+    loop=True сохраняет блоки цикла (условие и тело с записью в @counter)."""
+    lines = ir.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("define ") and f"@{name}(" in ln)
+    end = next(i for i in range(start, len(lines)) if lines[i].strip() == "}")
+    body = [
+        cleaned for cleaned in (
+            _IR_LOOP_TAIL_RE.sub("", ln.split("; preds", 1)[0]).rstrip()
+            for ln in lines[start:end + 1]
+        ) if cleaned
+    ]
+    if not loop:
+        calls = [ln for ln in body if "__tsan_" in ln]
+        return [body[0], IR_ELLIPSIS, *calls, IR_ELLIPSIS, body[-1]]
+    blocks = [[body[0]]]
+    for ln in body[1:-1]:
+        if _IR_LABEL_RE.fullmatch(ln):
+            blocks.append([ln])
+        else:
+            blocks[-1].append(ln)
+    out: list[str] = []
+    for k, block in enumerate(blocks):
+        if k == 0:
+            wanted = [block[0]] + [
+                ln for ln in block[1:] if "__tsan_" in ln or "llvm.returnaddress" in ln
+            ]
+        elif k == 1 or any("__tsan_" in ln for ln in block):
+            wanted = [ln for ln in block if not ln.startswith("  br label")]
+        else:
+            wanted = []
+        out += wanted
+        if k < len(blocks) - 1 and len(wanted) < len(block):
+            out.append(IR_ELLIPSIS)
+    out.append(body[-1])
+    return [ln for n, ln in enumerate(out)
+            if not (ln == IR_ELLIPSIS and n and out[n - 1] == IR_ELLIPSIS)]
+
+
+def proof_lines(ir: str) -> list[str]:
+    """Панель-доказательство: команда clang и строки LLVM IR с вызовами __tsan_* (настоящий вывод)."""
+    return [IR_COMMAND_LINE, *_ir_function(ir, "worker", loop=True),
+            *_ir_function(ir, "main", loop=False)]
 
 
 def _title(scene: Scene) -> None:

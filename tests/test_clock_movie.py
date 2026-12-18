@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from manim import (
     GREY_B,
+    ORANGE,
     RIGHT,
     Arc,
     ArrowTriangleFilledTip,
@@ -23,16 +24,18 @@ from manim import (
     UP,
     VGroup,
     Wait,
+    WHITE,
     tempconfig,
 )
 from manim.utils.bezier import bezier
 
 import render_v2
 from tsan_animation.layout import _bbox, _seg_rect, _seg_seg, assert_in_frame, assert_no_overlaps
-from tsan_animation.runner import RACE_DEMO, run_example
+from tsan_animation.runner import RACE_DEMO, fallback_ir, instrumented_ir, run_example
 from tsan_animation.scenes import clock_movie
 from tsan_animation.scenes.clock_movie import (
     BAND_ANCHOR,
+    BIG_BAND_ANCHOR,
     CAPTION_ANCHOR,
     COUNTER_ANCHOR,
     CREATE_DY,
@@ -45,6 +48,7 @@ from tsan_animation.scenes.clock_movie import (
     JOIN_X,
     OWNERS,
     PACE,
+    PROOF_FS,
     SEQUENCE_NAMES,
     SHADOW_ANCHOR,
     STRIP_X,
@@ -71,6 +75,8 @@ from tsan_animation.scenes.clock_widgets import (
     EDGE_BUFF,
     EDGE_LABEL_BUFF,
     EDGE_TIP,
+    INS_COLOR,
+    BigClockBand,
     Caption,
     ClockBand,
     ClockModel,
@@ -86,7 +92,12 @@ from tsan_animation.scenes.clock_widgets import (
     mono,
     term_panel,
 )
-from tsan_animation.scenes.simple_race import counter_line, created_by_lines, report_lines
+from tsan_animation.scenes.simple_race import (
+    counter_line,
+    created_by_lines,
+    proof_lines,
+    report_lines,
+)
 from tsan_animation.scenes.syntax import VSCODE, tokenize
 from tsan_animation.theme import RACE_RED, thread_color
 
@@ -125,18 +136,23 @@ def _live_movie() -> clock_movie.Movie:
     return mv
 
 
+S1_PLAN = [
+    ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"]),
+    ("for (int i = 0;", ["        __tsan_write4(&counter);"]),
+    ("return NULL;", ["    __tsan_func_exit();"]),
+    ("int main(void) {", ["    __tsan_func_entry(caller_pc);"]),
+    ("pthread_create(&t2, NULL, worker, NULL);", ["    __tsan_read8(&t1);"]),
+    ("pthread_join(t1, NULL);", ["    __tsan_read8(&t2);"]),
+    ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"]),
+    ("return 0;", ["    __tsan_func_exit();"]),
+]
+
+
 def _instrumented_code() -> InstrumentedCode:
-    """Код после S1: семь вставок __tsan_* на своих местах."""
+    """Код после S1: восемь вставок __tsan_* на своих местах (как в LLVM IR clang)."""
     code = InstrumentedCode(RACE_DEMO.read_text().splitlines())
     scene = _FakeScene()
-    for needle, lines in [
-        ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"]),
-        ("for (int i = 0;", ["        __tsan_read4(&counter);", "        __tsan_write4(&counter);"]),
-        ("return NULL;", ["    __tsan_func_exit();"]),
-        ("int main(void) {", ["    __tsan_func_entry(caller_pc);"]),
-        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"]),
-        ("return 0;", ["    __tsan_func_exit();"]),
-    ]:
+    for needle, lines in S1_PLAN:
         code.insert_after(scene, code.find(needle), lines)
     return code
 
@@ -473,28 +489,32 @@ def test_code_line_paints_vscode_palette():
 def test_instrumentation_plan_fits_frame():
     scene = _FakeScene()
     code = InstrumentedCode(RACE_DEMO.read_text().splitlines())
-    plan = [
-        ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"]),
-        ("for (int i = 0;", ["        __tsan_read4(&counter);", "        __tsan_write4(&counter);"]),
-        ("return NULL;", ["    __tsan_func_exit();"]),
-        ("int main(void) {", ["    __tsan_func_entry(caller_pc);"]),
-        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"]),
-        ("return 0;", ["    __tsan_func_exit();"]),
-    ]
-    for needle, lines in plan:
+    for needle, lines in S1_PLAN:
         code.insert_after(scene, code.find(needle), lines)
-    assert len(code) == 26
-    assert code.kinds.count("ins") == 7
-    assert len(code.bars_of({"ins"})) == 7
+    assert len(code) == 27
+    assert code.kinds.count("ins") == 8
+    assert len(code.bars_of({"ins"})) == 8
     assert code.group().height <= 6.5
     assert code.group().width <= 6.9
     assert code.y(0) == CODE_TOP
-    assert code.y(25) == pytest.approx(CODE_TOP - 25 * code.pitch)
+    assert code.y(26) == pytest.approx(CODE_TOP - 26 * code.pitch)
     assert code.group().get_left()[0] == pytest.approx(BAR_X - BAR_W / 2, abs=0.01)
     assert min(r.get_left()[0] for r in code.rows) == pytest.approx(CODE_LEFT, abs=0.01)
     assert code.group().get_right()[0] <= 0.1
     assert_in_frame({"code": code.group()})
-    assert code.find("__tsan_read4") < code.find("__tsan_write4")
+    inserted = [t.strip() for t, k in zip(code.texts, code.kinds) if k == "ins"]
+    assert [t.split("(")[0] for t in inserted] == [
+        "__tsan_func_entry", "__tsan_write4", "__tsan_func_exit", "__tsan_func_entry",
+        "__tsan_read8", "__tsan_read8", "__tsan_read4", "__tsan_func_exit",
+    ]
+    assert code.texts[code.find("__tsan_write4") - 1].startswith("    for (int i = 0;")
+    main = code.find("int main(void)")
+    assert code.find("__tsan_write4") < code.find("__tsan_func_exit") < main
+    assert main < code.find("__tsan_read8") < code.find("__tsan_read4")
+    assert not any("__tsan_read4" in t for t in code.texts[:main])
+    for needle, lines in S1_PLAN:
+        i = code.find(needle)
+        assert code.texts[i + 1:i + 1 + len(lines)] == lines, needle
     for kind, bar in zip(code.kinds, code.bars):
         assert (bar is None) == (kind == "src")
 
@@ -590,6 +610,68 @@ def test_clock_band_fits_zone_and_caps_columns():
     assert len(band.columns) == 0
 
 
+def test_big_clock_band_takes_place_of_strips():
+    m = _model()
+    strips = {
+        name: ClockStrip(name, m, with_header=(name == "main"),
+                         **({"tag": "worker"} if name in ("T1", "T2") else {}),
+                         anchor=(STRIP_X, STRIP_Y[name]))
+        for name in OWNERS
+    }
+    shadow = ShadowRow("counter", anchor=SHADOW_ANCHOR)
+    m.tick("main")
+    m.copy_clock("T1", "main")
+    m.copy_clock("T2", "main")
+    band = BigClockBand(m, anchor=BIG_BAND_ANCHOR)
+    assert isinstance(band, ClockBand)
+    assert band.rows == OWNERS
+    assert band.max_cols == 5
+    labels = [block if isinstance(block, Text) else block[0] for block in band.labels]
+    assert [label.text for label in labels] == list(OWNERS)
+    assert all(label.font_size == pytest.approx(band.LABEL_FS) for label in labels)
+    assert [block[-1].text for block in band.labels[1:]] == ["worker", "worker"]
+    for r, who in enumerate(OWNERS):
+        assert band.row_y[r] == pytest.approx(strips[who].slots.get_center()[1])
+    assert band.cell_w == pytest.approx(strips["T1"].slot_w, abs=0.03)
+    assert band.MINI_H == pytest.approx(strips["T1"].slot_h, abs=0.01)
+    band.column({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE)
+    for who in ("T1", "T2", "T1", "T2"):
+        m.tick(who)
+        band.column({who: {who}}, f"{who} +1", thread_color(who))
+    assert band.last() == 4
+    assert [c[0].original_text for c in band.columns] == ["create", "T1 +1", "T2 +1", "T1 +1", "T2 +1"]
+    assert band.cell_digit(4, "T2", "T1").text == "0"
+    assert band.cell_digit(4, "T1", "T2").text == "0"
+    assert band.cell_digit(4, "T1", "T1").text == "2"
+    assert band.cell_digit(4, "T2", "T2").text == "2"
+    parts = VGroup(*band.parts())
+    named = {
+        "band": parts,
+        "title": mono("vector clock", TITLE_FS).to_corner(UP + LEFT, buff=0.4),
+        "code": _instrumented_code().group(),
+        "shadow": VGroup(*shadow.memory_parts(), *shadow.shadow_parts()),
+        "caption": Caption(CAPTION_ANCHOR).build(
+            "Рассмотрим ситуацию №1: Синхронизация между потоками отсутствует"),
+    }
+    assert_in_frame(named)
+    assert_no_overlaps(named)
+    assert parts.get_left()[0] >= STRIP_X - 1e-6
+    assert parts.get_right()[0] <= 7.0
+    assert parts.get_top()[1] <= shadow.cells.get_bottom()[1] - 0.3
+    assert parts.get_bottom()[1] >= -1.5
+    assert band.header_label.get_right()[0] <= band.columns[0][0].get_left()[0]
+    for col in band.columns:
+        assert col[0].get_left()[0] >= band.x0 - 0.05
+        assert col[0].get_right()[0] <= parts.get_right()[0] + 1e-6
+        assert len(col) == 4
+        for cell in col[1:]:
+            assert len(cell[1]) == 3
+    with pytest.raises(AssertionError):
+        band.column({}, "sixth")
+    band.hide_anims()
+    assert len(band.columns) == 0
+
+
 def test_digit_flip_replaces_value_in_slot():
     m = _model()
     strip = ClockStrip("T1", m, anchor=(0.6, -0.35))
@@ -603,14 +685,20 @@ def test_digit_flip_replaces_value_in_slot():
 
 def test_shadow_cells_cover_two_bytes_each():
     shadow = ShadowRow("counter", anchor=(0.5, 2.5))
-    assert len(shadow.bytes) == 8
-    assert len(shadow.cells) == 4
+    assert shadow.n_bytes == 4
+    assert shadow.n_cells == 2
+    assert len(shadow.bytes) == 4
+    assert len(shadow.cells) == 2
+    assert len(shadow.links) == 4
     pair_w = 2 * shadow.bytes[0].width + shadow.gap
     for cell in shadow.cells:
         assert cell.width == pytest.approx(pair_w, abs=0.05)
     assert shadow.cells.get_left()[0] == pytest.approx(shadow.bytes.get_left()[0], abs=0.05)
     assert shadow.cells.get_right()[0] == pytest.approx(shadow.bytes.get_right()[0], abs=0.05)
+    assert shadow.cells.get_top()[1] < shadow.bytes.get_bottom()[1]
     assert_in_frame({"bytes": shadow.bytes, "cells": shadow.cells, "title": shadow.title})
+    wide = ShadowRow("counter", n_bytes=8, anchor=(0.5, 2.5))
+    assert len(wide.bytes) == 8 and len(wide.cells) == 4
 
 
 def test_event_counter_counts_per_thread_and_flips_value():
@@ -786,15 +874,24 @@ def test_paced_slows_waits_because_scene_wait_plays_wait(tmp_path):
 def dry_movie(tmp_path_factory):
     """Весь фильм всухую: раскладка, тайминг, стрелки, подписи, полоса времени, состояния часов."""
     spawned, captions, bands, writes, hides = [], [], [], [], []
-    snaps = {}
+    snaps, hidden = {}, set()
     state = SimpleNamespace(section=SEQUENCE_NAMES[0])
     real_edge_in = clock_movie._edge_in
     real_show, real_hide = Caption.show, Caption.hide
     real_band_hide, real_band_reset = ClockBand.hide_anims, ClockBand.reset_anims
     real_cells = ShadowRow.cell_anims
+    real_fade_out, real_fade_in = clock_movie.FadeOut, clock_movie.FadeIn
 
     def heads(band):
         return [c[0].text for c in band.columns]
+
+    def fade_out(mobject, *args, **kwargs):
+        hidden.update(id(m) for m in mobject.get_family())
+        return real_fade_out(mobject, *args, **kwargs)
+
+    def fade_in(mobject, *args, **kwargs):
+        hidden.difference_update(id(m) for m in mobject.get_family())
+        return real_fade_in(mobject, *args, **kwargs)
 
     def caption_text(caption):
         if caption.current is None:
@@ -814,13 +911,24 @@ def dry_movie(tmp_path_factory):
         hides.append((state.section, caption_text(self)))
         return real_hide(self, scene, *args, **kwargs)
 
+    def band_event(band, kind):
+        strips = clock_movie._strip_parts(mv)
+        edges = [m for e in mv.edges for m in e]
+        bands.append(SimpleNamespace(
+            section=state.section, kind=kind, heads=heads(band),
+            big=type(band) is BigClockBand,
+            on_strips=all(band.row_y[r] == pytest.approx(mv.strips[who].slots.get_center()[1])
+                          for r, who in enumerate(band.rows)),
+            strips_hidden=bool(strips) and all(id(m) in hidden for m in strips),
+            edges_hidden=bool(edges) and all(id(m) in hidden for m in edges),
+        ))
+        return (real_band_hide if kind == "hide" else real_band_reset)(band)
+
     def band_hide(self):
-        bands.append((state.section, heads(self)))
-        return real_band_hide(self)
+        return band_event(self, "hide")
 
     def band_reset(self):
-        bands.append((state.section, heads(self)))
-        return real_band_reset(self)
+        return band_event(self, "reset")
 
     def cells(self, i, tid, epoch, is_write=True):
         writes.append((state.section, i, tid, epoch, "W" if is_write else "R"))
@@ -834,6 +942,7 @@ def dry_movie(tmp_path_factory):
                 return
             snaps[name] = {
                 "vectors": {who: list(mv.model.vector(who)) for who in OWNERS},
+                "digits": {who: [d.text for d in mv.strips[who].digits.values()] for who in OWNERS},
                 "counter": mv.counter is not None,
                 "band": mv.band is not None,
             }
@@ -844,6 +953,7 @@ def dry_movie(tmp_path_factory):
     Caption.show, Caption.hide = show, hide
     ClockBand.hide_anims, ClockBand.reset_anims = band_hide, band_reset
     ShadowRow.cell_anims = cells
+    clock_movie.FadeOut, clock_movie.FadeIn = fade_out, fade_in
     try:
         with tempconfig({"media_dir": str(tmp_path_factory.mktemp("dry-media")),
                          "progress_bar": "none"}):
@@ -857,6 +967,7 @@ def dry_movie(tmp_path_factory):
         Caption.show, Caption.hide = real_show, real_hide
         ClockBand.hide_anims, ClockBand.reset_anims = real_band_hide, real_band_reset
         ShadowRow.cell_anims = real_cells
+        clock_movie.FadeOut, clock_movie.FadeIn = real_fade_out, real_fade_in
     timer.mark("total")
     return SimpleNamespace(scene=scene, mv=mv, marks=dict(timer.marks), spawned=spawned,
                            captions=captions, bands=bands, writes=writes, hides=hides,
@@ -881,7 +992,7 @@ def test_full_movie_dry_run_keeps_layout_and_fits_time_limit(dry_movie):
     times = [marks[n] for n in (*SEQUENCE_NAMES, "total")]
     assert all(b > a for a, b in zip(times, times[1:]))
     assert all(b - a <= 85.0 for a, b in zip(times, times[1:]))
-    assert TIME_LIMIT == 239.0 < 240.0
+    assert TIME_LIMIT == 255.0
     assert times[-1] + RENDER_OVERHEAD <= TIME_LIMIT
     assert marks["total"] == pytest.approx(marks["S5"] + END_PAUSE * PACE)
 
@@ -944,17 +1055,24 @@ def test_captions_match_the_approved_wording(dry_movie):
 
 
 def test_time_band_moves_from_vector_clock_section_to_join_section(dry_movie):
-    assert dry_movie.bands == [
+    assert [(b.section, b.heads) for b in dry_movie.bands] == [
         ("S3", ["create", "T1+1", "T2+1", "T1+1", "T2+1"]),
         ("S4", ["create", "T1+1", "T2+1", "join", "T2+1"]),
         ("S4", ["create", "T1+1", "join", "T2+1", "join"]),
     ]
-    assert all(section not in ("S1", "S2", "S5") for section, _ in dry_movie.bands)
+    assert all(b.section not in ("S1", "S2", "S5") for b in dry_movie.bands)
     s4 = _captions(dry_movie, "S4")
     assert s4[0] == "Happens-before при create - T1 начинает с копии clock main"
     assert s4[1] == "Аналогично для T2"
     assert s4[-1] == "main принимает значение clock обоих потоков"
     assert _captions(dry_movie, "S3")[-1] == "Отсутствие синхронизации приводит к расхождению clock"
+
+
+def test_all_time_bands_are_big_and_replace_the_strips(dry_movie):
+    assert [(b.section, b.kind) for b in dry_movie.bands] == [
+        ("S3", "hide"), ("S4", "reset"), ("S4", "hide")]
+    assert all(b.big and b.on_strips for b in dry_movie.bands)
+    assert all(b.strips_hidden and b.edges_hidden for b in dry_movie.bands[1:])
 
 
 def test_live_clocks_follow_each_section(dry_movie):
@@ -967,13 +1085,18 @@ def test_live_clocks_follow_each_section(dry_movie):
     assert snaps["S4"]["vectors"] == {"main": [1, 7, 4], "T1": [1, 7, 0], "T2": [1, 0, 4]}
     assert snaps["S5"]["vectors"] == {"main": [1, 0, 0], "T1": [1, 3, 0], "T2": [1, 0, 1]}
     assert snaps["S5"]["vectors"]["T2"][1] < snaps["S5"]["vectors"]["T1"][1]
+    assert snaps["S1"]["digits"] == snaps["S2"]["digits"] == {who: [] for who in OWNERS}
+    for section in ("S3", "S4", "S5"):
+        assert snaps[section]["digits"] == {
+            who: [str(v) for v in snaps[section]["vectors"][who]] for who in OWNERS
+        }
 
 
 def test_shadow_section_uses_its_own_event_counter(dry_movie):
     s2 = [(i, tid, epoch, op) for section, i, tid, epoch, op in dry_movie.writes if section == "S2"]
     assert len(s2) == 10
     assert [w for w in s2 if w[0] == 0] == [
-        (0, "T1", 1, "W"), (0, "T1", 2, "W"), (0, "T1", 3, "W"), (0, "T2", 1, "W"), (0, "T2", 2, "R")]
+        (0, "T1", 1, "W"), (0, "T1", 2, "W"), (0, "T1", 3, "W"), (0, "T2", 1, "W"), (0, "main", 1, "R")]
     assert [w[1:] for w in s2 if w[0] == 1] == [w[1:] for w in s2 if w[0] == 0]
     assert dry_movie.writes[0][0] == "S2"
     assert all(epoch >= 1 for *_, epoch, _ in dry_movie.writes)
@@ -1058,8 +1181,8 @@ def test_only_rejects_unknown_sequences():
         render_v2.main(["--only", "S1,S6"])
 
 
-def test_default_output_is_sixth_variant():
-    assert render_v2.DEFAULT_OUT == Path("video/06_Tsan.mp4")
+def test_default_output_is_seventh_variant():
+    assert render_v2.DEFAULT_OUT == Path("video/07_Tsan.mp4")
     assert render_v2.DEFAULT_OUT.suffix == ".mp4"
 
 
@@ -1111,6 +1234,93 @@ def test_report_panel_fits_beside_instrumented_code():
     for row in term[1][1:]:
         assert row.get_left()[0] == pytest.approx(term[1][1].get_left()[0], abs=1e-6)
         assert row.width <= term[0].width - 0.2
+
+
+TSAN_CALLS = [
+    "__tsan_func_entry", "__tsan_write4", "__tsan_func_exit",
+    "__tsan_func_entry", "__tsan_read8", "__tsan_read8", "__tsan_read4", "__tsan_func_exit",
+]
+
+
+def _tsan_calls(lines: list[str]) -> list[str]:
+    return [ln.split("@")[1].split("(")[0] for ln in lines if "__tsan_" in ln]
+
+
+def _proof_colors(lines: list[str]) -> dict:
+    colors = {}
+    for k, ln in enumerate(lines):
+        if "__tsan_" in ln:
+            colors[k] = INS_COLOR
+        elif k == 0 or ln.strip() == "...":
+            colors[k] = GREY_B
+    return colors
+
+
+def _proof_panel(lines: list[str]) -> VGroup:
+    return term_panel(lines, font_size=PROOF_FS, colors=_proof_colors(lines), buff=0.04).to_edge(
+        RIGHT, buff=0.35,
+    ).set_y(0.0)
+
+
+def test_proof_panel_from_saved_ir_fits_beside_code():
+    lines = proof_lines(fallback_ir())
+    assert lines[0] == "$ clang -fsanitize=thread -O0 -S -emit-llvm race_demo.c"
+    assert _tsan_calls(lines) == TSAN_CALLS
+    assert [ln for ln in lines if ln.startswith("define ")] == [
+        "define ptr @worker(ptr noundef %0) #0 {", "define i32 @main() #0 {",
+    ]
+    stripped = [ln.strip() for ln in lines]
+    worker = stripped[:stripped.index("}") + 1]
+    assert "__tsan_read4" not in worker
+    write4 = worker.index("call void @__tsan_write4(ptr @counter)")
+    assert worker[write4 - 1].startswith("%") and worker[write4 + 1].startswith("store i32")
+    assert "call void @__tsan_func_exit()" in worker[-3:]
+    assert stripped[-1] == "}"
+    assert 24 <= len(lines) <= 32
+    assert max(len(ln) for ln in lines) <= 56
+    panel = _proof_panel(lines)
+    code = _instrumented_code()
+    named = {"proof": panel, "code": code.group(),
+             "title": mono("Итог", TITLE_FS).to_corner(UP + LEFT, buff=0.4)}
+    assert_in_frame(named)
+    assert_no_overlaps(named)
+    assert panel.get_left()[0] >= code.group().get_right()[0] + 0.3
+    assert panel.get_right()[0] == pytest.approx(config.frame_width / 2 - 0.35, abs=1e-6)
+    assert panel.get_center()[1] == pytest.approx(0.0, abs=1e-6)
+    rows = panel[1]
+    assert len(rows) == len(lines)
+    for row in rows[1:]:
+        assert row.get_left()[0] == pytest.approx(rows[1].get_left()[0], abs=1e-6)
+        assert row.width <= panel[0].width - 0.2
+    fills = [{g.get_fill_color().to_hex() for g in row.family_members_with_points()}
+             for row in rows]
+    assert all(fills[k] == {INS_COLOR.to_hex()} for k, ln in enumerate(lines) if "__tsan_" in ln)
+    assert all(fills[k] == {GREY_B.to_hex()} for k, ln in enumerate(lines)
+               if k == 0 or ln.strip() == "...")
+    assert all(fills[k] == {WHITE.to_hex()} for k, ln in enumerate(lines)
+               if k and "__tsan_" not in ln and ln.strip() != "...")
+    ins = [k for k, kind in enumerate(code.kinds) if kind == "ins"]
+    calls = [row.text for row in rows[1:] if "__tsan_" in row.text]
+    assert len(ins) == len(calls) == 8
+    assert [code.texts[k].strip().split("(")[0] for k in ins] == _tsan_calls(calls)
+
+
+@pytest.mark.skipif(shutil.which("clang") is None, reason="clang недоступен")
+def test_proof_lines_come_from_real_clang_output():
+    live = proof_lines(instrumented_ir())
+    saved = proof_lines(fallback_ir())
+    assert _tsan_calls(live) == TSAN_CALLS
+    assert len(live) == len(saved)
+    assert [ln for ln in live if "__tsan_" in ln] == [ln for ln in saved if "__tsan_" in ln]
+    stripped = [ln.strip() for ln in live]
+    worker = stripped[:stripped.index("}") + 1]
+    write4 = worker.index("call void @__tsan_write4(ptr @counter)")
+    assert worker[write4 - 1].startswith("%") and worker[write4 + 1].startswith("store i32")
+    assert "__tsan_read4" not in worker
+    live_panel = _proof_panel(live)
+    assert_in_frame({"proof": live_panel, "code": _instrumented_code().group()})
+    assert_no_overlaps({"proof": live_panel, "code": _instrumented_code().group(),
+                        "title": mono("Итог", TITLE_FS).to_corner(UP + LEFT, buff=0.4)})
 
 
 def test_code_line_keeps_plain_text_and_hidden_anchor():

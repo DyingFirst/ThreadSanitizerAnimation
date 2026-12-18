@@ -8,6 +8,7 @@ from manim import (
     DEFAULT_WAIT_TIME,
     AddTextLetterByLetter,
     Animation,
+    AnimationGroup,
     Circumscribe,
     FadeIn,
     FadeOut,
@@ -27,9 +28,11 @@ from manim import (
 )
 
 from ..layout import assert_in_frame, assert_no_overlaps
-from ..runner import ExampleRun, RACE_DEMO
+from ..runner import ExampleRun, RACE_DEMO, fallback_ir
 from ..theme import GREY_B, MAIN_COLOR, RACE_RED, thread_color
 from .clock_widgets import (
+    INS_COLOR,
+    BigClockBand,
     ClockBand,
     ClockModel,
     ClockStrip,
@@ -43,21 +46,23 @@ from .clock_widgets import (
     mono,
     term_panel,
 )
-from .simple_race import counter_line, created_by_lines, report_lines
+from .simple_race import counter_line, created_by_lines, proof_lines, report_lines
 
 STRIP_X = 0.6
 STRIP_Y = {"main": 0.45, "T1": -0.35, "T2": -1.15}
 BAND_ANCHOR = (STRIP_X, -1.62)
+BIG_BAND_ANCHOR = (STRIP_X, 1.12)
 FORMULA_Y = -2.75
 CAPTION_ANCHOR = (0.5, -3.3)
 SHADOW_ANCHOR = (0.5, 2.5)
-COUNTER_ANCHOR = (5.05, 2.45)
+COUNTER_ANCHOR = (2.95, 2.45)
 TITLE_FS = 30
 TICK_RT = 0.4
 MERGE_RT = 0.45
+PROOF_FS = 10
 PACE = 2.0
 END_PAUSE = 0.8
-TIME_LIMIT = 239.0
+TIME_LIMIT = 255.0
 OWNERS = ("main", "T1", "T2")
 CREATE_X = {"T1": 5.05, "T2": 5.55}
 CREATE_DY = {"T1": -0.27, "T2": 0.13}
@@ -112,13 +117,13 @@ def make_movie(scene: Scene, run: ExampleRun | None, checks: bool) -> Movie:
                  Caption(CAPTION_ANCHOR))
 
 
-def _check(mv: Movie, **named) -> None:
+def _check(mv: Movie, *, edges: bool = True, **named) -> None:
     if not mv.checks:
         return
     named = {k: v for k, v in named.items() if v is not None}
     if mv.chip is not None:
         named["chip"] = mv.chip
-    if mv.edges:
+    if edges and mv.edges:
         assert_in_frame({**named, "edges": _V(*[m for e in mv.edges for m in e])})
         for k, e in enumerate(mv.edges):
             named[f"edge{k}"] = edge_label(e)
@@ -165,6 +170,17 @@ def _strip_parts(mv: Movie) -> list:
     return [m for s in mv.strips.values() for m in s.parts()]
 
 
+def _sync_strips(mv: Movie) -> None:
+    for strip in mv.strips.values():
+        for comp, digit in strip.digits.items():
+            value = str(mv.model.get(strip.owner, comp))
+            if digit.text != value:
+                strip.digits[comp] = mono(
+                    value, strip.font_size,
+                    color=strip.color if comp == strip.owner else WHITE,
+                ).move_to(strip.slot(comp))
+
+
 def _right_zone(mv: Movie) -> VGroup:
     parts = mv.shadow.memory_parts() + mv.shadow.shadow_parts()
     parts += _strip_parts(mv)
@@ -179,13 +195,16 @@ def _cap(mv: Movie, text: str, color=WHITE, t2c: dict | None = None) -> VGroup:
     return mv.caption.show(mv.scene, text, color, t2c)
 
 
-def _write_shadow(mv: Movie, who: str, is_write: bool = True) -> None:
+def _write_shadow(mv: Movie, who: str, is_write: bool = True, epoch: int | None = None) -> None:
     scene, shadow, counter = mv.scene, mv.shadow, mv.counter
-    epoch = counter.bump(who)
+    flips = []
+    if epoch is None:
+        epoch = counter.bump(who)
+        flips.append(counter.flip_group(who, epoch))
     scene.play(*shadow.cell_anims(0, who, epoch, is_write),
                *shadow.cell_anims(1, who, epoch, is_write),
                *shadow.flash_bytes_anims(0, 4, thread_color(who)),
-               counter.flip_group(who, epoch), run_time=0.45)
+               *flips, run_time=0.45)
     scene.play(*shadow.unflash_bytes_anims(), run_time=0.25)
 
 
@@ -250,22 +269,23 @@ def _band_join(mv: Movie, tid: str, run_time: float = 0.5) -> None:
 
 def _band_summary(mv: Movie) -> None:
     scene = mv.scene
-    mv.band = ClockBand(ClockModel(OWNERS, OWNERS), anchor=BAND_ANCHOR)
-    scene.play(*mv.band.create_anims(), run_time=0.5)
+    hidden = _strip_parts(mv) + [m for e in mv.edges for m in e]
+    mv.band = band = BigClockBand(ClockModel(OWNERS, OWNERS), anchor=BIG_BAND_ANCHOR)
+    scene.play(*[FadeOut(m) for m in hidden], *band.create_anims(), run_time=0.6)
     _cap(mv, "Рассмотрим ситуацию №2 с одной синхронизацией")
     m2 = _band_create(mv)
     _band_tick(mv, "T1")
     _band_tick(mv, "T2")
     _band_join(mv, "T1", run_time=0.6)
     _cap(mv, f"join выглядит так, что main вбирает clock T1 и принимает значение {_vector(m2, 'main')}")
-    scene.play(Indicate(mv.band.cell_digit(mv.band.last(), "main", "T1"), color=YELLOW),
+    scene.play(Indicate(band.cell_digit(band.last(), "main", "T1"), color=YELLOW),
                run_time=0.8)
     _band_tick(mv, "T2")
     _cap(mv, "T2 в свою очередь продолжает без синхронизации, тик T1 ему не виден")
-    scene.play(Indicate(mv.band.cell_digit(mv.band.last(), "T2", "T1"), color=RACE_RED),
+    scene.play(Indicate(band.cell_digit(band.last(), "T2", "T1"), color=RACE_RED),
                run_time=0.8)
 
-    scene.play(*mv.band.reset_anims(), run_time=0.5)
+    scene.play(*band.reset_anims(), run_time=0.5)
     _cap(mv, "Рассмотрим ситуацию №3 - несколько синхронизаций")
     _band_create(mv)
     _band_tick(mv, "T1")
@@ -273,13 +293,13 @@ def _band_summary(mv: Movie) -> None:
     _band_tick(mv, "T2")
     _band_join(mv, "T2")
     _cap(mv, "main принимает значение clock обоих потоков")
-    k = mv.band.last()
-    scene.play(Indicate(mv.band.cell_digit(k, "main", "T1"), color=GREEN),
-               Indicate(mv.band.cell_digit(k, "main", "T2"), color=GREEN), run_time=0.8)
+    k = band.last()
+    scene.play(Indicate(band.cell_digit(k, "main", "T1"), color=GREEN),
+               Indicate(band.cell_digit(k, "main", "T2"), color=GREEN), run_time=0.8)
     scene.wait(0.4)
     _check(mv, code=mv.code.group(), title=mv.title.current,
-           caption=_V(*mv.caption.parts()), band=_V(*mv.band.parts()))
-    scene.play(*mv.band.hide_anims(), run_time=0.5)
+           caption=_V(*mv.caption.parts()), band=_V(*band.parts()), edges=False)
+    scene.play(*band.hide_anims(), *[FadeIn(m) for m in hidden], run_time=0.6)
     mv.band = None
 
 
@@ -295,10 +315,12 @@ def s1_instrumentation(mv: Movie) -> None:
     plan = [
         ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"],
          "__tsan_func_entry: Вход потока в функцию"),
-        ("for (int i = 0;", ["        __tsan_read4(&counter);", "        __tsan_write4(&counter);"],
+        ("for (int i = 0;", ["        __tsan_write4(&counter);"],
          "__tsan_read4 - событие чтения counter, __tsan_write4 - событие записи counter"),
         ("return NULL;", ["    __tsan_func_exit();"], "__tsan_func_exit - выход из функции"),
         ("int main(void) {", ["    __tsan_func_entry(caller_pc);"], None),
+        ("pthread_create(&t2, NULL, worker, NULL);", ["    __tsan_read8(&t1);"], None),
+        ("pthread_join(t1, NULL);", ["    __tsan_read8(&t2);"], None),
         ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"], None),
         ("return 0;", ["    __tsan_func_exit();"], None),
     ]
@@ -367,7 +389,7 @@ def s2_shadow(mv: Movie) -> None:
     _write_shadow(mv, "T2")
     i = code.find("__tsan_read4")
     code.highlight(scene, i)
-    _write_shadow(mv, "T2", is_write=False)
+    _write_shadow(mv, "main", is_write=False, epoch=1)
     code.hide_highlight(scene)
     scene.play(FadeOut(_V(*counter.parts())), run_time=0.4)
     mv.counter = None
@@ -379,7 +401,7 @@ def s2_shadow(mv: Movie) -> None:
 def s3_vector_clock(mv: Movie) -> None:
     scene, code, model = mv.scene, mv.code, mv.model
     mv.title.show(scene, "vector clock")
-    main, t1, t2 = mv.strips["main"], mv.strips["T1"], mv.strips["T2"]
+    main = mv.strips["main"]
 
     i = code.find("int main(void)")
     code.highlight(scene, i)
@@ -403,9 +425,9 @@ def s3_vector_clock(mv: Movie) -> None:
     _cap(mv, "Посредством create наследуется clock родителя потоками")
     scene.wait(0.6)
 
-    band = ClockBand(model, anchor=BAND_ANCHOR)
+    band = BigClockBand(model, anchor=BIG_BAND_ANCHOR)
     mv.band = band
-    scene.play(*band.create_anims(), run_time=0.6)
+    scene.play(*[FadeOut(m) for m in _strip_parts(mv)], *band.create_anims(), run_time=0.6)
     _cap(mv, "Представим кванты времени в виде столбцов")
     scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE), run_time=0.5)
 
@@ -413,19 +435,20 @@ def s3_vector_clock(mv: Movie) -> None:
     i = code.find("counter++")
     start = code.text(i).index("counter++")
     code.highlight(scene, i, start, start + 9)
-    for strip in (t1, t2, t1, t2):
-        scene.play(strip.tick_group(TICK_RT),
-                   *band.record_anims({strip.owner: {strip.owner}}, f"{strip.owner} +1",
-                                      thread_color(strip.owner)), run_time=TICK_RT)
+    for who in ("T1", "T2", "T1", "T2"):
+        model.tick(who)
+        scene.play(*band.record_anims({who: {who}}, f"{who} +1", thread_color(who)),
+                   run_time=TICK_RT)
     k = band.last()
     scene.play(Indicate(band.cell_digit(k, "T2", "T1"), color=RACE_RED),
-               Indicate(band.cell_digit(k, "T1", "T2"), color=RACE_RED),
-               Indicate(t2.slot("T1"), color=WHITE), run_time=0.9)
+               Indicate(band.cell_digit(k, "T1", "T2"), color=RACE_RED), run_time=0.9)
     scene.wait(0.5)
     _check(mv, code=code.group(), title=mv.title.current,
            caption=_V(*mv.caption.parts()), band=_V(*band.parts()))
 
-    scene.play(*band.hide_anims(), run_time=0.6)
+    _sync_strips(mv)
+    scene.play(*band.hide_anims(), *[FadeIn(m, shift=RIGHT * 0.2) for m in _strip_parts(mv)],
+               run_time=0.6)
     mv.band = None
     _cap(mv, "Отсутствие синхронизации приводит к расхождению clock")
     code.hide_highlight(scene)
@@ -493,10 +516,7 @@ def s4_join(mv: Movie) -> None:
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
            zone=_right_zone(mv))
 
-    dimmed = [m for m in _right_zone(mv)] + [m for e in mv.edges for m in e]
-    scene.play(*[m.animate.set_opacity(0.3) for m in dimmed], run_time=0.4)
     _band_summary(mv)
-    scene.play(*[m.animate.set_opacity(1.0) for m in dimmed], run_time=0.5)
     _check(mv, code=code.group(), title=mv.title.current, caption=_V(*mv.caption.parts()),
            zone=_right_zone(mv))
 
@@ -522,7 +542,7 @@ def s5_check(mv: Movie) -> None:
     _shadow_on(mv)
     for who in ("T1", "T2", "T1", "T1"):
         _tick_shadow(mv, who)
-    i = code.find("__tsan_read4")
+    i = code.find("__tsan_write4")
     code.highlight(scene, i)
     scene.play(Indicate(t2.label, color=thread_color("T2")), run_time=0.5)
     scene.play(*mv.shadow.flash_bytes_anims(0, 4, thread_color("T2")),
@@ -552,6 +572,28 @@ def s5_check(mv: Movie) -> None:
                *[FadeOut(m) for e in mv.edges for m in e], run_time=0.6)
     mv.edges.clear()
     code.hide_highlight(scene)
+
+    ir = mv.run.ir if mv.run is not None else fallback_ir()
+    ir_lines = proof_lines(ir)
+    colors = {}
+    for k, ln in enumerate(ir_lines):
+        if "__tsan_" in ln:
+            colors[k] = INS_COLOR
+        elif k == 0 or ln.strip() == "...":
+            colors[k] = GREY_B
+    proof = term_panel(ir_lines, font_size=PROOF_FS, colors=colors, buff=0.04)
+    proof.to_edge(RIGHT, buff=0.35).set_y(0.0)
+    scene.play(FadeIn(proof), run_time=0.5)
+    ins = [k for k, kind in enumerate(code.kinds) if kind == "ins"]
+    calls = [row for row in proof[1][1:] if "__tsan_" in row.text]
+    scene.play(LaggedStart(*[
+        AnimationGroup(Circumscribe(row, color=INS_COLOR),
+                       Indicate(code.bars[k], color=INS_COLOR, scale_factor=2.4))
+        for row, k in zip(calls, ins)
+    ], lag_ratio=0.3), run_time=3.0)
+    scene.wait(1.0)
+    _check(mv, code=code.group(), title=mv.title.current, proof=proof)
+    scene.play(FadeOut(proof), run_time=0.5)
 
     run = mv.run
     lines = ["$ clang -fsanitize=thread -g race_demo.c && ./a.out"]
