@@ -11,6 +11,7 @@ from manim import (
     GREY_B,
     ORANGE,
     RIGHT,
+    YELLOW,
     Arc,
     ArrowTriangleFilledTip,
     Circle,
@@ -672,6 +673,34 @@ def test_big_clock_band_takes_place_of_strips():
     assert len(band.columns) == 0
 
 
+def test_big_band_code_boxes_stay_in_frame_and_clear_the_band():
+    m = _model()
+    band = BigClockBand(m, anchor=BIG_BAND_ANCHOR)
+    m.tick("main")
+    m.copy_clock("T1", "main")
+    m.copy_clock("T2", "main")
+    band.column({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE)
+    m.tick("T1")
+    band.column({"T1": {"T1"}}, "T1 +1", thread_color("T1"))
+    changes = m.merge_max("main", "T1")
+    band.column({"main": set(changes)}, "join", ORANGE)
+    m.tick("T2")
+    band.column({"T2": {"T2"}}, "T2 +1", thread_color("T2"))
+    changes = m.merge_max("main", "T2")
+    band.column({"main": set(changes)}, "join", ORANGE)
+    code = _instrumented_code()
+    named = {"band": VGroup(*band.parts())}
+    for name, needle in (("create t1", "pthread_create(&t1"), ("create t2", "pthread_create(&t2"),
+                         ("join t1", "pthread_join(t1"), ("join t2", "pthread_join(t2")):
+        named[name] = code.hl_target(code.find(needle))
+    assert_in_frame(named)
+    assert_no_overlaps(named)
+    assert all(named[n].get_right()[0] < STRIP_X for n in ("create t1", "create t2", "join t1", "join t2"))
+    assert named["create t1"].get_bottom()[1] > named["create t2"].get_top()[1]
+    assert named["join t1"].get_bottom()[1] > named["join t2"].get_top()[1]
+    assert named["create t2"].get_bottom()[1] > named["join t1"].get_top()[1]
+
+
 def test_digit_flip_replaces_value_in_slot():
     m = _model()
     strip = ClockStrip("T1", m, anchor=(0.6, -0.35))
@@ -835,6 +864,33 @@ def test_shadow_cell_updates_replace_text_without_layering(tmp_path):
         assert wide.width <= shadow.cells[0][0].width - 0.14 + 1e-6
 
 
+def test_cell_epoch_points_at_the_epoch_glyphs_of_the_cell(tmp_path):
+    with tempconfig({"media_dir": str(tmp_path), "progress_bar": "none"}):
+        scene = Scene()
+        shadow = ShadowRow("counter", anchor=SHADOW_ANCHOR)
+        scene.add(shadow.cells)
+        targets = []
+        steps = ((0, "T1", 2, True), (1, "T1", 3, True), (0, "main", 1, False))
+        with fast_forward(scene):
+            for i, tid, epoch, is_write in steps:
+                anims = shadow.cell_anims(i, tid, epoch, is_write)
+                targets.append(anims[0].target_mobject)
+                scene.play(*anims)
+        assert shadow.cell_labels == ["main e1 R", "T1 e3 W"]
+        glyphs = shadow.cell_epoch(0, 1)
+        assert glyphs[0] is shadow.cell_texts[0][4] and glyphs[1] is shadow.cell_texts[0][5]
+        for glyph, expected in zip(glyphs, targets[2][4:6]):
+            assert np.allclose(glyph.get_center(), expected.get_center(), atol=1e-6)
+            assert glyph.get_fill_color().to_hex() == YELLOW.to_hex()
+        for glyph, expected in zip(shadow.cell_epoch(1, 3), targets[1][2:4]):
+            assert np.allclose(glyph.get_center(), expected.get_center(), atol=1e-6)
+        xs = [g.get_center()[0] for g in shadow.cell_epoch(1, 3)]
+        assert xs == sorted(xs)
+        for i, epoch in ((0, 3), (1, 1), (1, 2)):
+            with pytest.raises(ValueError):
+                shadow.cell_epoch(i, epoch)
+
+
 def test_paced_slows_play_by_pace():
     scene = _FakeScene()
     real_play, real_wait = scene.play, scene.wait
@@ -874,12 +930,14 @@ def test_paced_slows_waits_because_scene_wait_plays_wait(tmp_path):
 def dry_movie(tmp_path_factory):
     """Весь фильм всухую: раскладка, тайминг, стрелки, подписи, полоса времени, состояния часов."""
     spawned, captions, bands, writes, hides = [], [], [], [], []
+    boxes, epochs = [], []
     snaps, hidden = {}, set()
     state = SimpleNamespace(section=SEQUENCE_NAMES[0])
     real_edge_in = clock_movie._edge_in
     real_show, real_hide = Caption.show, Caption.hide
     real_band_hide, real_band_reset = ClockBand.hide_anims, ClockBand.reset_anims
-    real_cells = ShadowRow.cell_anims
+    real_cells, real_cell_epoch = ShadowRow.cell_anims, ShadowRow.cell_epoch
+    real_hl_target = InstrumentedCode.hl_target
     real_fade_out, real_fade_in = clock_movie.FadeOut, clock_movie.FadeIn
 
     def heads(band):
@@ -934,6 +992,15 @@ def dry_movie(tmp_path_factory):
         writes.append((state.section, i, tid, epoch, "W" if is_write else "R"))
         return real_cells(self, i, tid, epoch, is_write)
 
+    def cell_epoch(self, i, epoch):
+        epochs.append((state.section, i, epoch, self.cell_labels[i]))
+        return real_cell_epoch(self, i, epoch)
+
+    def hl_target(self, i, start=0, end=None, color=YELLOW):
+        boxes.append(SimpleNamespace(section=state.section, line=self.texts[i].strip(),
+                                     color=color, band=mv.band is not None))
+        return real_hl_target(self, i, start, end, color)
+
     class SpyTimer(Timer):
         def mark(self, name):
             Timer.mark(self, name)
@@ -945,6 +1012,7 @@ def dry_movie(tmp_path_factory):
                 "digits": {who: [d.text for d in mv.strips[who].digits.values()] for who in OWNERS},
                 "counter": mv.counter is not None,
                 "band": mv.band is not None,
+                "shadow": list(mv.shadow.cell_labels),
             }
             idx = SEQUENCE_NAMES.index(name) + 1
             state.section = SEQUENCE_NAMES[idx] if idx < len(SEQUENCE_NAMES) else None
@@ -952,7 +1020,8 @@ def dry_movie(tmp_path_factory):
     clock_movie._edge_in = edge_in
     Caption.show, Caption.hide = show, hide
     ClockBand.hide_anims, ClockBand.reset_anims = band_hide, band_reset
-    ShadowRow.cell_anims = cells
+    ShadowRow.cell_anims, ShadowRow.cell_epoch = cells, cell_epoch
+    InstrumentedCode.hl_target = hl_target
     clock_movie.FadeOut, clock_movie.FadeIn = fade_out, fade_in
     try:
         with tempconfig({"media_dir": str(tmp_path_factory.mktemp("dry-media")),
@@ -966,12 +1035,13 @@ def dry_movie(tmp_path_factory):
         clock_movie._edge_in = real_edge_in
         Caption.show, Caption.hide = real_show, real_hide
         ClockBand.hide_anims, ClockBand.reset_anims = real_band_hide, real_band_reset
-        ShadowRow.cell_anims = real_cells
+        ShadowRow.cell_anims, ShadowRow.cell_epoch = real_cells, real_cell_epoch
+        InstrumentedCode.hl_target = real_hl_target
         clock_movie.FadeOut, clock_movie.FadeIn = real_fade_out, real_fade_in
     timer.mark("total")
     return SimpleNamespace(scene=scene, mv=mv, marks=dict(timer.marks), spawned=spawned,
                            captions=captions, bands=bands, writes=writes, hides=hides,
-                           snaps=snaps)
+                           snaps=snaps, boxes=boxes, epochs=epochs)
 
 
 def _first_section(dry_movie, needle: str) -> str:
@@ -1011,12 +1081,13 @@ def test_each_concept_is_introduced_before_it_is_used(dry_movie):
 APPROVED_CAPTIONS = [
     ("S1", "Вставка вызовов TSan компилятором в программу"),
     ("S1", "__tsan_func_entry: Вход потока в функцию"),
-    ("S1", "__tsan_read4 - событие чтения counter, __tsan_write4 - событие записи counter"),
+    ("S1", "__tsan_write4 - событие записи counter"),
     ("S1", "__tsan_func_exit - выход из функции"),
+    ("S1", "__tsan_read4 - событие чтения counter перед printf"),
     ("S2", "counter занимает 4 байта"),
     ("S2", "Shadow memory используется как служебная память TSan"),
-    ("S2", "Каждые 8 байт памяти приходится 4 ячейки Shadow memory"),
-    ("S2", "Counter занимает первые 4 байта (ячейки 0-3),\nShadow memory занимает ячейки 0 и 1"),
+    ("S2", "Каждые 2 байта памяти приходится 1 ячейка Shadow memory"),
+    ("S2", "Counter занимает первые 4 байта (байты 0–3),\nShadow memory занимает ячейки 0 и 1"),
     ("S2", "e (epoch) - номер события потока. Каждый поток имеет свой счетчик,\n"
            "считающий каждую итерацию инкремента counter"),
     ("S2", "__tsan_write4 от потока T1 пишет в Shadow memory «T1 e1 W»"),
@@ -1073,6 +1144,24 @@ def test_all_time_bands_are_big_and_replace_the_strips(dry_movie):
         ("S3", "hide"), ("S4", "reset"), ("S4", "hide")]
     assert all(b.big and b.on_strips for b in dry_movie.bands)
     assert all(b.strips_hidden and b.edges_hidden for b in dry_movie.bands[1:])
+
+
+def test_big_band_highlights_create_and_join_lines_of_the_code(dry_movie):
+    in_band = [b for b in dry_movie.boxes if b.section == "S4" and b.band]
+    creates = ["pthread_create(&t1, NULL, worker, NULL);",
+               "pthread_create(&t2, NULL, worker, NULL);"]
+    assert [b.line for b in in_band] == [
+        *creates, "pthread_join(t1, NULL);",
+        *creates, "pthread_join(t1, NULL);", "pthread_join(t2, NULL);",
+    ]
+    assert all(b.color == YELLOW for b in in_band)
+    assert len([b for b in dry_movie.boxes if b.section == "S4" and not b.band]) == 6
+
+
+def test_summary_links_the_formula_epoch_to_the_shadow_cells(dry_movie):
+    assert dry_movie.epochs == [("S5", 0, 3, "T1 e3 W"), ("S5", 1, 3, "T1 e3 W")]
+    assert dry_movie.snaps["S5"]["shadow"] == ["T1 e3 W", "T1 e3 W"]
+    assert dry_movie.snaps["S5"]["vectors"]["T1"] == [1, 3, 0]
 
 
 def test_live_clocks_follow_each_section(dry_movie):

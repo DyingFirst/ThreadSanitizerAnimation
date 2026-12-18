@@ -254,6 +254,7 @@ class ShadowRow:
         self.title = mono(name, 17)
         self.bytes = VGroup()
         self.cell_texts: list = []
+        self.cell_labels = ["—"] * self.n_cells
         for _ in range(n_bytes):
             box = Rectangle(width=byte_w, height=byte_h)
             box.set_stroke(GREY_B, 1.2).set_fill(PANEL_FILL, 1.0)
@@ -300,8 +301,9 @@ class ShadowRow:
         return [*self.links, *self.cells]
 
     def cell_anims(self, i: int, tid: str, epoch: int, is_write: bool = True) -> list:
+        self.cell_labels[i] = f"{tid} e{epoch} {'W' if is_write else 'R'}"
         new = mono(
-            f"{tid} e{epoch} {'W' if is_write else 'R'}", 15,
+            self.cell_labels[i], 15,
             t2c={tid: thread_color(tid), f"e{epoch}": YELLOW},
         )
         max_w = self.cells[i][0].width - 0.14
@@ -309,6 +311,15 @@ class ShadowRow:
             new.scale(max_w / new.width)
         new.move_to(self.cell_texts[i])
         return [Transform(self.cell_texts[i], new)]
+
+    def cell_epoch(self, i: int, epoch: int) -> VGroup:
+        word = f"e{epoch}"
+        label = self.cell_labels[i]
+        start = label.index(f" {word} ") + 1
+        first = start - label.count(" ", 0, start)
+        glyphs = self.cell_texts[i][first:first + len(word)]
+        assert len(glyphs) == len(word), label
+        return glyphs
 
     def cell_box(self, i: int):
         return self.cells[i][0]

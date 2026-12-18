@@ -21,6 +21,7 @@ from manim import (
     ORANGE,
     RIGHT,
     Scene,
+    Transform,
     UP,
     VGroup,
     WHITE,
@@ -244,14 +245,14 @@ def _shadow_on(mv: Movie, run_time: float = 0.8) -> None:
                   *[FadeIn(m) for m in mv.shadow.links], run_time=run_time)
 
 
-def _band_create(mv: Movie) -> ClockModel:
+def _band_create(mv: Movie, *extra: Animation) -> ClockModel:
     band = mv.band
     band.model = ClockModel(OWNERS, OWNERS)
     band.model.tick("main")
     band.model.copy_clock("T1", "main")
     band.model.copy_clock("T2", "main")
     mv.scene.play(*band.record_anims({"T1": {"main"}, "T2": {"main"}}, "create", ORANGE),
-                  run_time=0.5)
+                  *extra, run_time=0.5)
     return band.model
 
 
@@ -261,10 +262,15 @@ def _band_tick(mv: Movie, who: str) -> None:
     mv.scene.play(*band.record_anims({who: {who}}, f"{who} +1", thread_color(who)), run_time=0.5)
 
 
-def _band_join(mv: Movie, tid: str, run_time: float = 0.5) -> None:
+def _band_join(mv: Movie, tid: str, *extra: Animation, run_time: float = 0.5) -> None:
     band = mv.band
     changes = band.model.merge_max("main", tid)
-    mv.scene.play(*band.record_anims({"main": set(changes)}, "join", ORANGE), run_time=run_time)
+    mv.scene.play(*band.record_anims({"main": set(changes)}, "join", ORANGE), *extra,
+                  run_time=run_time)
+
+
+def _code_box(mv: Movie, needle: str):
+    return mv.code.hl_target(mv.code.find(needle))
 
 
 def _band_summary(mv: Movie) -> None:
@@ -273,10 +279,12 @@ def _band_summary(mv: Movie) -> None:
     mv.band = band = BigClockBand(ClockModel(OWNERS, OWNERS), anchor=BIG_BAND_ANCHOR)
     scene.play(*[FadeOut(m) for m in hidden], *band.create_anims(), run_time=0.6)
     _cap(mv, "Рассмотрим ситуацию №2 с одной синхронизацией")
-    m2 = _band_create(mv)
+    create = [_code_box(mv, f"pthread_create(&{t.lower()}") for t in ("T1", "T2")]
+    m2 = _band_create(mv, *[FadeIn(b) for b in create])
     _band_tick(mv, "T1")
     _band_tick(mv, "T2")
-    _band_join(mv, "T1", run_time=0.6)
+    join = _code_box(mv, "pthread_join(t1")
+    _band_join(mv, "T1", *[FadeOut(b) for b in create], FadeIn(join), run_time=0.6)
     _cap(mv, f"join выглядит так, что main вбирает clock T1 и принимает значение {_vector(m2, 'main')}")
     scene.play(Indicate(band.cell_digit(band.last(), "main", "T1"), color=YELLOW),
                run_time=0.8)
@@ -285,13 +293,15 @@ def _band_summary(mv: Movie) -> None:
     scene.play(Indicate(band.cell_digit(band.last(), "T2", "T1"), color=RACE_RED),
                run_time=0.8)
 
-    scene.play(*band.reset_anims(), run_time=0.5)
+    scene.play(*band.reset_anims(), FadeOut(join), run_time=0.5)
     _cap(mv, "Рассмотрим ситуацию №3 - несколько синхронизаций")
-    _band_create(mv)
+    create = [_code_box(mv, f"pthread_create(&{t.lower()}") for t in ("T1", "T2")]
+    join = _code_box(mv, "pthread_join(t1")
+    _band_create(mv, *[FadeIn(b) for b in create])
     _band_tick(mv, "T1")
-    _band_join(mv, "T1")
+    _band_join(mv, "T1", *[FadeOut(b) for b in create], FadeIn(join))
     _band_tick(mv, "T2")
-    _band_join(mv, "T2")
+    _band_join(mv, "T2", Transform(join, _code_box(mv, "pthread_join(t2")))
     _cap(mv, "main принимает значение clock обоих потоков")
     k = band.last()
     scene.play(Indicate(band.cell_digit(k, "main", "T1"), color=GREEN),
@@ -299,7 +309,7 @@ def _band_summary(mv: Movie) -> None:
     scene.wait(0.4)
     _check(mv, code=mv.code.group(), title=mv.title.current,
            caption=_V(*mv.caption.parts()), band=_V(*band.parts()), edges=False)
-    scene.play(*band.hide_anims(), *[FadeIn(m) for m in hidden], run_time=0.6)
+    scene.play(*band.hide_anims(), FadeOut(join), *[FadeIn(m) for m in hidden], run_time=0.6)
     mv.band = None
 
 
@@ -316,12 +326,13 @@ def s1_instrumentation(mv: Movie) -> None:
         ("void *worker(void *arg) {", ["    __tsan_func_entry(caller_pc);"],
          "__tsan_func_entry: Вход потока в функцию"),
         ("for (int i = 0;", ["        __tsan_write4(&counter);"],
-         "__tsan_read4 - событие чтения counter, __tsan_write4 - событие записи counter"),
+         "__tsan_write4 - событие записи counter"),
         ("return NULL;", ["    __tsan_func_exit();"], "__tsan_func_exit - выход из функции"),
         ("int main(void) {", ["    __tsan_func_entry(caller_pc);"], None),
         ("pthread_create(&t2, NULL, worker, NULL);", ["    __tsan_read8(&t1);"], None),
         ("pthread_join(t1, NULL);", ["    __tsan_read8(&t2);"], None),
-        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"], None),
+        ("pthread_join(t2, NULL);", ["    __tsan_read4(&counter);"],
+         "__tsan_read4 - событие чтения counter перед printf"),
         ("return 0;", ["    __tsan_func_exit();"], None),
     ]
     for needle, lines, text in plan:
@@ -355,9 +366,9 @@ def s2_shadow(mv: Movie) -> None:
     others = list(shadow.links)
     scene.play(*[GrowFromCenter(c) for c in cells], *[FadeIn(m) for m in others],
                *shadow.unflash_bytes_anims(), run_time=0.9)
-    _cap(mv, "Каждые 8 байт памяти приходится 4 ячейки Shadow memory")
+    _cap(mv, "Каждые 2 байта памяти приходится 1 ячейка Shadow memory")
     scene.wait(0.6)
-    _cap(mv, "Counter занимает первые 4 байта (ячейки 0-3),\n"
+    _cap(mv, "Counter занимает первые 4 байта (байты 0–3),\n"
              "Shadow memory занимает ячейки 0 и 1")
     scene.play(Indicate(shadow.cells[0], color=YELLOW), Indicate(shadow.cells[1], color=YELLOW),
                run_time=0.8)
@@ -562,6 +573,9 @@ def s5_check(mv: Movie) -> None:
     scene.play(AddTextLetterByLetter(formula, time_per_char=0.03, run_time=0.9))
     scene.play(t2.slot("T1").animate.set_stroke(RACE_RED, 2.5).set_fill(RACE_RED, 0.25),
                Indicate(formula[3], color=RACE_RED), run_time=0.8)
+    scene.play(Indicate(mv.shadow.cell_epoch(0, epoch_a), color=YELLOW),
+               Indicate(mv.shadow.cell_epoch(1, epoch_a), color=YELLOW),
+               Indicate(formula[4], color=YELLOW), run_time=0.6)
     verdict = mono("→ data race", 18, RACE_RED).move_to(
         [STRIP_X, FORMULA_Y - 0.45, 0.0], aligned_edge=LEFT,
     )
