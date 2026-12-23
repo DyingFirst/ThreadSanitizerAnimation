@@ -1,10 +1,12 @@
 #include <pthread.h>
 #include <stdio.h>
 
-int counter = 0;
+_Alignas(8) int counter = 0;
 
 void *worker(void *arg) {
-    for (int i = 0; i < 100000; i++) counter++;
+    for (int i = 0; i < 4; i++) {
+        counter++;
+    }
     return NULL;
 }
 

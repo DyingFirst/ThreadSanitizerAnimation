@@ -16,7 +16,7 @@ QUALITY_PRESETS = {
     "draft": dict(quality="low_quality", frame_rate=15, pixel_width=854, pixel_height=480),
     "final": dict(quality="high_quality", frame_rate=60, pixel_width=1920, pixel_height=1080),
 }
-DEFAULT_OUT = Path("video/07_Tsan.mp4")
+DEFAULT_OUT = Path("video/08_Tsan.mp4")
 
 
 def render_movie(out: Path, quality: str = "draft", only=None, *, compile_demo: bool = True,

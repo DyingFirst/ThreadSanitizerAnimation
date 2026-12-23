@@ -27,13 +27,14 @@ def test_source_lines_cuts_functions():
 def test_code_walkthrough_find_and_light():
     lines = source_lines(RACE_DEMO, "void *worker")
     cw = CodeWalkthrough(lines)
-    assert cw.find("counter++") == 1
+    k = cw.find("counter++")
+    assert k == 2 and lines[1].strip().startswith("for (int i = 0; i < 4; i++)")
     assert cw.find_all("counter") != []
     assert cw.find("нет такой строки") == -1
     import numpy as np
     assert np.array_equal(cw.line_center(0), cw.panel[1][0].get_center())
-    assert cw.light(1) is not None  # animate-объект для scene.play
-    assert cw.unlight(1) is not None
+    assert cw.light(k) is not None  # animate-объект для scene.play
+    assert cw.unlight(k) is not None
 
 
 def test_exec_sim_layout_clean():
